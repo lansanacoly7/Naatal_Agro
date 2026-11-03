@@ -111,11 +111,30 @@ class RouteApiTests(APITestCase):
     def test_the_route_gives_car_and_walking_times_and_the_line_to_draw(self):
         with patch('apps.markets.routing.requests.get', side_effect=[osrm_reply(12.4, 21), osrm_reply(11.9, 143)]):
             data = self.client.get(self.url()).data
-        self.assertEqual(data['car']['minutes'], 21)
+        self.assertGreaterEqual(data['car']['minutes'], 21)
+        self.assertEqual(data['car']['minutes_free_flow'], 21)
+        self.assertIn(data['car']['traffic_level'], ['fluid', 'moderate', 'heavy'])
+        self.assertGreaterEqual(data['car']['delay_minutes'], 0)
+        self.assertLessEqual(data['car']['minutes_min'], data['car']['minutes'])
+        self.assertGreaterEqual(data['car']['minutes_max'], data['car']['minutes'])
         self.assertEqual(data['foot']['minutes'], 143)
         self.assertEqual(data['car']['distance_km'], 12.4)
         self.assertEqual(data['car']['geometry'][0], [14.7, -16.9])  # [latitude, longitude]
         self.assertGreater(data['straight_km'], 0)
+
+    def test_dakar_rush_hour_traffic_substantially_increases_car_duration(self):
+        keur_massar = (14.7739, -17.3147)
+        self.market.location_gps = '14.7136,-17.2758'
+        self.market.save()
+        url = self.url(f'lat={keur_massar[0]}&lon={keur_massar[1]}')
+        with patch('apps.markets.routing.requests.get', side_effect=[osrm_reply(10.0, 12), osrm_reply(10.7, 143)]):
+            data = self.client.get(url).data
+        car = data['car']
+        self.assertIsNotNone(car)
+        self.assertEqual(car['minutes_free_flow'], 12)
+        self.assertGreaterEqual(car['minutes'], 25)
+        self.assertGreater(car['delay_minutes'], 10)
+        self.assertIn(car['traffic_level'], ['moderate', 'heavy'])
 
     def test_when_the_routing_service_is_down_only_the_straight_distance_remains(self):
         with patch('apps.markets.routing.requests.get', side_effect=requests.Timeout()):

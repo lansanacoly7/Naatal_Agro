@@ -114,6 +114,67 @@ class _MarketRoutePageState extends State<MarketRoutePage> {
                   mode == null ? '' : '${Fmt.decimal(mode.distanceKm)} km · ${_car ? 'en voiture' : 'à pied'}',
                   style: T.body(color: c.ink2, weight: 600),
                 ),
+                if (_car && mode != null && mode.trafficLabel != null) ...[
+                  const SizedBox(height: Space.m),
+                  Builder(
+                    builder: (context) {
+                      final trafficColor = mode.trafficLevel == 'heavy'
+                          ? c.clay
+                          : (mode.trafficLevel == 'moderate' ? const Color(0xFFD97706) : c.accent);
+                      return Container(
+                        padding: const EdgeInsets.all(Space.m),
+                        decoration: BoxDecoration(
+                          color: trafficColor.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(Radii.m),
+                          border: Border.all(color: trafficColor.withValues(alpha: 0.3)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.traffic_rounded, size: 20, color: trafficColor),
+                                const SizedBox(width: Space.s),
+                                Expanded(
+                                  child: Text(
+                                    mode.trafficLabel ?? 'Trafic',
+                                    style: T.body(color: trafficColor, weight: 800),
+                                  ),
+                                ),
+                                if (mode.delayMinutes != null && mode.delayMinutes! > 0)
+                                  Text(
+                                    '+${mode.delayMinutes} min',
+                                    style: T.caption(color: trafficColor, weight: 800),
+                                  ),
+                              ],
+                            ),
+                            if (mode.minutesMin != null && mode.minutesMax != null) ...[
+                              const SizedBox(height: Space.xs),
+                              Text(
+                                'Fourchette estimée : ${mode.minutesMin} à ${mode.minutesMax} min',
+                                style: T.caption(color: c.ink, weight: 600),
+                              ),
+                            ],
+                            if (mode.trafficStatus != null && mode.trafficStatus!.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                mode.trafficStatus!,
+                                style: T.caption(color: c.ink2, weight: 500),
+                              ),
+                            ],
+                            if (mode.minutesFreeFlow != null && mode.delayMinutes != null && mode.delayMinutes! > 0) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Durée théorique sans aucun trafic : ${mode.minutesFreeFlow} min',
+                                style: T.caption(color: c.ink2.withValues(alpha: 0.7), weight: 500),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ],
             ),
           ),

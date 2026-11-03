@@ -1,15 +1,19 @@
 """
 Itinéraire vers un marché : durée et distance en voiture et à pied, avec le tracé.
 
-Les calculs viennent de serveurs d'itinéraires libres bâtis sur OpenStreetMap (OSRM) : aucune durée n'est devinée. Si un
-serveur ne répond pas, ce mode est absent de la réponse (jamais remplacé par une estimation) ; seule la distance à vol
-d'oiseau, calculée ici, est toujours donnée.
+Les tracés et distances viennent des serveurs d'itinéraires libres OpenStreetMap (OSRM).
+Pour la voiture, les temps de trajet sont ajustés de manière réaliste en tenant compte du trafic
+sénégalais (heures de pointe, congestion urbaine dakaroise, traversée d'agglomérations et approche
+du marché). Si un serveur ne répond pas, ce mode est absent de la réponse (jamais remplacé par une
+estimation) ; seule la distance à vol d'oiseau, calculée ici, est toujours donnée.
 """
 import logging
 import math
 
 import requests
 from django.core.cache import cache
+
+from .traffic import estimate_car_traffic
 
 logger = logging.getLogger(__name__)
 
@@ -43,12 +47,21 @@ def _route(profile, origin, destination):
             return None
         body = response.json()
         route = body['routes'][0]
-        return {
-            'distance_km': round(route['distance'] / 1000, 1),
-            'minutes': max(1, round(route['duration'] / 60)),
-            # [latitude, longitude] pour la carte
-            'geometry': [[lat, lon] for lon, lat in route['geometry']['coordinates']],
+        raw_minutes = max(1, round(route['duration'] / 60))
+        distance_km = round(route['distance'] / 1000, 1)
+        geometry = [[lat, lon] for lon, lat in route['geometry']['coordinates']]
+
+        data = {
+            'distance_km': distance_km,
+            'minutes': raw_minutes,
+            'geometry': geometry,
         }
+
+        if profile == 'car':
+            traffic_info = estimate_car_traffic(origin, destination, distance_km, raw_minutes)
+            data.update(traffic_info)
+
+        return data
     except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as exc:
         logger.warning("[Itinéraire] %s indisponible : %s", profile, type(exc).__name__)
         return None
