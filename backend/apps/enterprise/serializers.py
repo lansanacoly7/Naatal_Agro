@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from apps.agriculture.models import Crop
 
-from .models import Employee, Equipment, Farm, MaintenanceRecord, PayrollPayment, Plot
+from .models import Employee, Equipment, Farm, MaintenanceRecord, PayrollPayment, Plot, UserPreference
 
 
 class FarmSerializer(serializers.ModelSerializer):
@@ -167,3 +167,26 @@ class MaintenanceRecordSerializer(_FarmScopedSerializer):
         if value <= 0:
             raise serializers.ValidationError("Le coût doit être supérieur à 0.")
         return value
+
+
+MAX_AVATAR_CHARS = 280_000  # environ 200 Ko d'image
+
+
+class UserPreferenceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = UserPreference
+        fields = ['avatar', 'theme', 'default_period', 'text_size', 'hidden_alerts']
+
+    def validate_avatar(self, value):
+        if not value:
+            return ''
+        if not value.startswith(('data:image/jpeg;base64,', 'data:image/png;base64,', 'data:image/webp;base64,')):
+            raise serializers.ValidationError("Choisissez une image JPEG, PNG ou WebP.")
+        if len(value) > MAX_AVATAR_CHARS:
+            raise serializers.ValidationError("Image trop lourde (200 Ko au maximum).")
+        return value
+
+    def validate_hidden_alerts(self, value):
+        if not isinstance(value, list) or any(v not in UserPreference.ALERT_KINDS for v in value):
+            raise serializers.ValidationError("Type d'alerte inconnu.")
+        return sorted(set(value))

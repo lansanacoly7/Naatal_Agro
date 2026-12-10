@@ -1,9 +1,14 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 
 export type Theme = 'light' | 'dark';
+export type ThemeMode = Theme | 'system';
 const KEY = 'naatal.theme';
 
-const ThemeContext = createContext<{ theme: Theme; toggle: () => void }>({ theme: 'light', toggle: () => {} });
+const systemTheme = (): Theme => (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
+interface ThemeState { theme: Theme; setMode: (mode: ThemeMode) => void }
+
+const ThemeContext = createContext<ThemeState>({ theme: 'light', setMode: () => {} });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(
@@ -15,15 +20,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0A100C' : '#0E4D25');
   }, [theme]);
 
-  const toggle = useCallback(() => {
-    setTheme((current) => {
-      const next = current === 'dark' ? 'light' : 'dark';
-      localStorage.setItem(KEY, next);
-      return next;
-    });
+  const setMode = useCallback((mode: ThemeMode) => {
+    if (mode === 'system') localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, mode);
+    setTheme(mode === 'system' ? systemTheme() : mode);
   }, []);
 
-  return <ThemeContext.Provider value={{ theme, toggle }}>{children}</ThemeContext.Provider>;
+  return <ThemeContext.Provider value={{ theme, setMode }}>{children}</ThemeContext.Provider>;
 }
 
 export const useTheme = () => useContext(ThemeContext);

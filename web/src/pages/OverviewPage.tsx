@@ -4,11 +4,13 @@ import {
   TrendingUp, Users, Wallet, Wheat,
 } from 'lucide-react';
 import { useApi } from '../core/useApi';
-import { usePeriod } from '../core/period';
+import { useAuth } from '../core/auth';
+import FilterBar from '../components/FilterBar';
+import { useFilterQuery, usePeriod } from '../core/period';
 import type { Alert, Overview } from '../core/enterprise';
 import { fcfa, num, pct, date } from '../core/format';
 import { ChartCard, DataTable, Legend, LineChart, PolarityBars, RankedBars } from '../components/charts';
-import { Delta, PeriodPicker, SkeletonDashboard, StatTile } from '../components/dashboard';
+import { Delta, SkeletonDashboard, StatTile } from '../components/dashboard';
 import { EmptyState, ErrorState } from '../components/ui';
 
 const ALERT_ICON = { danger: AlertOctagon, warning: AlertTriangle, info: Info };
@@ -25,8 +27,9 @@ function isEmptyFarm(o: Overview) {
 }
 
 export default function OverviewPage() {
-  const { period } = usePeriod();
-  const { data, error, loading, reload } = useApi<Overview>('/enterprise/overview/', { start: period.start, end: period.end });
+  const { period, scope } = usePeriod();
+  const query = useFilterQuery(['plot', 'crop']);
+  const { data, error, loading, reload } = useApi<Overview>('/enterprise/overview/', query);
 
   return (
     <>
@@ -36,7 +39,7 @@ export default function OverviewPage() {
           <p>Les chiffres clés de votre exploitation sur la période choisie, comparés à la période précédente.</p>
         </div>
       </div>
-      <PeriodPicker />
+      <FilterBar scopes={['plot', 'crop']} />
 
       {error && !data ? (
         <div className="card"><ErrorState message={error} onRetry={reload} /></div>
@@ -54,6 +57,9 @@ export default function OverviewPage() {
 }
 
 function Dashboard({ o }: { o: Overview }) {
+  // Les alertes masquées dans les préférences ne sont pas affichées
+  const { preferences } = useAuth();
+  const alerts = o.alerts.filter((a) => !preferences.hidden_alerts.includes(a.kind));
   const f = o.finance.current;
   const prev = o.finance.previous;
   const monthly = monthLabels(o.monthly);
@@ -89,7 +95,7 @@ function Dashboard({ o }: { o: Overview }) {
             data={monthly.map((m) => ({ label: m.short, revenue: m.revenue, expenses: m.expenses }))}
             series={[{ key: 'revenue', label: 'Revenus', color: 'var(--series-revenue)' }, { key: 'expenses', label: 'Dépenses', color: 'var(--series-expense)', dashed: true }]} />
         </ChartCard>
-        <AlertsCard alerts={o.alerts} />
+        <AlertsCard alerts={alerts} />
       </div>
 
       <div className="grid-1-1">

@@ -1,46 +1,11 @@
-import { ReactNode, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, CalendarRange, Minus } from 'lucide-react';
-import { PRESETS, Period, periodLabel, presetRange, usePeriod } from '../core/period';
+import { ReactNode } from 'react';
+import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { NOT_COMPUTABLE } from '../core/format';
 
 /** Sépare « 22 791 900 FCFA » en nombre + unité pour l'affichage en tuile. */
 function splitUnit(value: string): [string, string | null] {
   const m = value.match(/^(.*?)\s(FCFA|ha|%)$/);
   return m ? [m[1], m[2]] : [value, null];
-}
-
-/** Filtre de période : préréglages + dates libres, sur une ligne au-dessus des graphiques. */
-export function PeriodPicker() {
-  const { period, setPeriod } = usePeriod();
-  const [custom, setCustom] = useState<Period>(period);
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="period">
-      <div className="segmented" role="group" aria-label="Période">
-        {PRESETS.map((p) => (
-          <button key={p.key} type="button" className={period.preset === p.key ? 'on' : ''}
-            onClick={() => { setPeriod(presetRange(p.key)); setOpen(false); }}>{p.label}</button>
-        ))}
-        <button type="button" className={period.preset === 'custom' ? 'on' : ''} onClick={() => { setCustom(period); setOpen((v) => !v); }}>
-          <CalendarRange size={15} /> Dates
-        </button>
-      </div>
-      {open && (
-        <form className="period-custom card" onSubmit={(e) => {
-          e.preventDefault();
-          if (custom.start && custom.end && custom.start <= custom.end) { setPeriod({ ...custom, preset: 'custom' }); setOpen(false); }
-        }}>
-          <label>Du <input className="input" type="date" value={custom.start} max={custom.end}
-            onChange={(e) => setCustom({ ...custom, start: e.target.value })} required /></label>
-          <label>au <input className="input" type="date" value={custom.end} min={custom.start}
-            onChange={(e) => setCustom({ ...custom, end: e.target.value })} required /></label>
-          <button className="btn btn-primary" type="submit">Appliquer</button>
-        </form>
-      )}
-      <span className="period-label muted small">{periodLabel(period)}</span>
-    </div>
-  );
 }
 
 /** Évolution par rapport à la période précédente. `goodWhenUp=false` pour les dépenses. */

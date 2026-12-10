@@ -1,5 +1,5 @@
 import {
-  Bot, FileBarChart, LayoutDashboard, LucideIcon, Map, ShieldCheck, Sprout, Tractor, Users, Wallet,
+  Bot, FileBarChart, LayoutDashboard, LucideIcon, Map, Settings, ShieldCheck, Sprout, Tractor, Users, Wallet,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -41,6 +41,12 @@ export const NAV_SECTIONS: NavSection[] = [
         plan: ['Liste, ajout et modification', 'Masse salariale', 'Salaires versés'] },
       { path: '/materiel', label: 'Matériel', icon: Tractor,
         plan: ['Liste et état du matériel', 'Calendrier de maintenance', "Coûts d'entretien"] },
+    ],
+  },
+  {
+    title: 'Mon compte',
+    items: [
+      { path: '/profil', label: 'Profil et paramètres', icon: Settings, plan: [] },
     ],
   },
   {

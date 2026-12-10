@@ -2,20 +2,21 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Droplets, Layers, Map as MapIcon, MapPin, Pencil, Plus, Sprout, Trash2, Users } from 'lucide-react';
 import { api, errorMessage } from '../core/api';
 import { useApi } from '../core/useApi';
-import { usePeriod } from '../core/period';
+import FilterBar from '../components/FilterBar';
+import { useFilterQuery, usePeriod } from '../core/period';
 import { useTheme } from '../core/theme';
 import { CropOption, IRRIGATION_OPTIONS, Overview, Plot, PlotFigures, SOIL_OPTIONS } from '../core/enterprise';
 import { fcfa, num } from '../core/format';
-import { PeriodPicker } from '../components/dashboard';
 import { PlotMap, PositionPicker } from '../components/PlotMap';
 import Modal, { ConfirmDialog } from '../components/Modal';
 import { EmptyState, ErrorState, Field, Money, Spinner, apiFieldErrors } from '../components/ui';
 
 export default function PlotsPage() {
-  const { period } = usePeriod();
+  const { period, scope } = usePeriod();
+  const query = useFilterQuery([]);
   const { theme } = useTheme();
   const plots = useApi<Plot[]>('/enterprise/plots/');
-  const overview = useApi<Overview>('/enterprise/overview/', { start: period.start, end: period.end });
+  const overview = useApi<Overview>('/enterprise/overview/', query);
   const crops = useApi<CropOption[]>('/agriculture/crops/');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Plot | 'new' | null>(null);
@@ -55,7 +56,7 @@ export default function PlotsPage() {
         </div>
         <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={17} /> Ajouter une parcelle</button>
       </div>
-      <PeriodPicker />
+      <FilterBar />
 
       {error && loading ? (
         <div className="card"><ErrorState message={error} onRetry={reloadAll} /></div>

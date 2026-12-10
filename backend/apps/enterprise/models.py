@@ -236,3 +236,24 @@ class MaintenanceRecord(_SyncedExpense):
 
     def expense_description(self):
         return f"Entretien {self.equipment.name} : {self.description}"
+
+
+class UserPreference(models.Model):
+    """Réglages personnels du web : propres au compte, pas à l'exploitation."""
+    THEME_CHOICES = [('system', "Comme l'appareil"), ('light', 'Clair'), ('dark', 'Sombre')]
+    PERIOD_CHOICES = [('year', 'Cette année'), ('12m', '12 derniers mois'), ('quarter', 'Ce trimestre'),
+                      ('last_year', 'Année dernière')]
+    TEXT_SIZE_CHOICES = [('normal', 'Normal'), ('large', 'Grand')]
+    ALERT_KINDS = ('maintenance', 'equipment', 'stock', 'harvest', 'finance', 'workforce', 'task', 'invoice', 'budget')
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='web_preference')
+    # Image réduite par le navigateur, enregistrée directement (aucun stockage de fichiers à configurer)
+    avatar = models.TextField(blank=True, default='')
+    theme = models.CharField(max_length=10, choices=THEME_CHOICES, default='system')
+    default_period = models.CharField(max_length=10, choices=PERIOD_CHOICES, default='year')
+    text_size = models.CharField(max_length=10, choices=TEXT_SIZE_CHOICES, default='normal')
+    hidden_alerts = models.JSONField(blank=True, default=list)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Préférences de {self.user}"

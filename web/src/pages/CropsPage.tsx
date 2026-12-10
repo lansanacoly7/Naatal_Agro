@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { CalendarClock, LandPlot, Smartphone, Sprout, TrendingUp, Wheat } from 'lucide-react';
 import { useApi } from '../core/useApi';
-import { usePeriod } from '../core/period';
+import FilterBar from '../components/FilterBar';
+import { useFilterQuery, usePeriod } from '../core/period';
 import type { CropFigures, Overview } from '../core/enterprise';
 import { date, fcfa, num } from '../core/format';
 import { ChartCard, DataTable, RankedBars } from '../components/charts';
-import { PeriodPicker, SkeletonDashboard, StatTile } from '../components/dashboard';
+import { SkeletonDashboard, StatTile } from '../components/dashboard';
 import { EmptyState, ErrorState, Money } from '../components/ui';
 
 const STATUS_LABEL: Record<string, string> = { active: 'En cours', harvested: 'Récoltée' };
@@ -16,8 +17,9 @@ function shortDate(s: string) {
 }
 
 export default function CropsPage() {
-  const { period } = usePeriod();
-  const { data, error, loading, reload } = useApi<Overview>('/enterprise/overview/', { start: period.start, end: period.end });
+  const { period, scope } = usePeriod();
+  const query = useFilterQuery(['plot', 'crop']);
+  const { data, error, loading, reload } = useApi<Overview>('/enterprise/overview/', query);
   const [filter, setFilter] = useState<Filter>('all');
 
   return (
@@ -28,7 +30,7 @@ export default function CropsPage() {
           <p>Avancement de chaque culture, rendement et rentabilité sur la période choisie.</p>
         </div>
       </div>
-      <PeriodPicker />
+      <FilterBar scopes={['plot', 'crop']} />
 
       {error && !data ? (
         <div className="card"><ErrorState message={error} onRetry={reload} /></div>

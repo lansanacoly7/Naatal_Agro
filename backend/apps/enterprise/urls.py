@@ -12,6 +12,7 @@ router.register(r'maintenance', views.MaintenanceRecordViewSet, basename='enterp
 
 urlpatterns = [
     path('farm/', views.FarmView.as_view(), name='enterprise-farm'),
+    path('preferences/', views.PreferenceView.as_view(), name='enterprise-preferences'),
     path('overview/', views.OverviewView.as_view(), name='enterprise-overview'),
     path('reports/', views.ReportView.as_view(), name='enterprise-reports'),
     path('ai/', views.EnterpriseAIView.as_view(), name='enterprise-ai'),

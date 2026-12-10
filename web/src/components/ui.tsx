@@ -44,11 +44,12 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
-export function ThemeToggle({ className = 'icon-btn' }: { className?: string }) {
-  const { theme, toggle } = useTheme();
+export function ThemeToggle({ className = 'icon-btn', onChange }: { className?: string; onChange?: (theme: 'light' | 'dark') => void }) {
+  const { theme, setMode } = useTheme();
+  const next = theme === 'dark' ? 'light' : 'dark';
   const label = theme === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre';
   return (
-    <button type="button" className={className} onClick={toggle} title={label} aria-label={label}>
+    <button type="button" className={className} onClick={() => { setMode(next); onChange?.(next); }} title={label} aria-label={label}>
       {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
     </button>
   );

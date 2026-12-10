@@ -32,6 +32,7 @@ export interface Overview {
   period: { start: string; end: string; previous_start: string; previous_end: string };
   area_ha: Maybe;
   plots_count: number;
+  filter: { plot: { id: string; name: string } | null; crop: { id: string; name: string } | null; crop_ids: string[] | null };
   finance: {
     current: FinanceTotals; previous: FinanceTotals;
     change_pct: { revenue: Maybe; expenses: Maybe; net_profit: Maybe };

@@ -13,6 +13,7 @@ import EmployeesPage from './pages/EmployeesPage';
 import EquipmentPage from './pages/EquipmentPage';
 import FinancesPage from './pages/FinancesPage';
 import ReportsPage from './pages/ReportsPage';
+import ProfilePage from './pages/ProfilePage';
 import { PeriodProvider } from './core/period';
 import { ALL_ITEMS } from './routes';
 
@@ -25,10 +26,11 @@ const PAGES: Record<string, JSX.Element> = {
   '/materiel': <EquipmentPage />,
   '/finances': <FinancesPage />,
   '/rapports': <ReportsPage />,
+  '/profil': <ProfilePage />,
 };
 
 function Gate() {
-  const { status, error, reload, logout } = useAuth();
+  const { status, error, preferences, reload, logout } = useAuth();
 
   if (status === 'anonymous') return <LoginPage />;
   if (status === 'loading') return <FullPageSpinner label="Chargement de votre exploitation…" />;
@@ -47,7 +49,7 @@ function Gate() {
   if (status === 'no_farm') return <FarmSetupPage />;
 
   return (
-    <PeriodProvider>
+    <PeriodProvider initial={preferences.default_period}>
       <Routes>
         <Route element={<AppShell />}>
           {ALL_ITEMS.map((item) => (

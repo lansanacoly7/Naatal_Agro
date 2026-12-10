@@ -2,20 +2,29 @@ import { FormEvent, useMemo, useState } from 'react';
 import { AlertCircle, Info, Percent, Plus, Receipt, Search, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { api } from '../core/api';
 import { useApi } from '../core/useApi';
-import { usePeriod } from '../core/period';
+import FilterBar from '../components/FilterBar';
+import { useFilterQuery, usePeriod } from '../core/period';
 import { CropOption, EXPENSE_CATEGORY_OPTIONS, FinanceTotals, Overview, Sale, Transaction } from '../core/enterprise';
 import { date, fcfa, num, pct } from '../core/format';
 import { ChartCard, DataTable, Legend, LineChart, RankedBars } from '../components/charts';
-import { Delta, PeriodPicker, SkeletonDashboard, StatTile } from '../components/dashboard';
+import { Delta, SkeletonDashboard, StatTile } from '../components/dashboard';
 import Modal from '../components/Modal';
 import { EmptyState, ErrorState, Field, Money, apiFieldErrors } from '../components/ui';
 
 type TypeFilter = 'all' | 'income' | 'expense';
 const PAGE = 25;
 
+/** Quand un filtre parcelle/culture est actif, ne garde que les opérations rattachées à ces cultures. */
+function scoped<T extends { crop: string | null }>(rows: T[], cropIds: string[] | null): T[] {
+  if (!cropIds) return rows;
+  const ids = new Set(cropIds);
+  return rows.filter((r) => r.crop && ids.has(r.crop));
+}
+
 export default function FinancesPage() {
-  const { period } = usePeriod();
-  const overview = useApi<Overview>('/enterprise/overview/', { start: period.start, end: period.end });
+  const { period, scope } = usePeriod();
+  const query = useFilterQuery(['plot', 'crop']);
+  const overview = useApi<Overview>('/enterprise/overview/', query);
   const transactions = useApi<Transaction[]>('/finances/transactions/');
   const sales = useApi<Sale[]>('/finances/sales/');
   const crops = useApi<CropOption[]>('/agriculture/crops/');
@@ -40,7 +49,7 @@ export default function FinancesPage() {
           <button className="btn btn-primary" onClick={() => setAdding('expense')}><Plus size={17} /> Ajouter une dépense</button>
         </div>
       </div>
-      <PeriodPicker />
+      <FilterBar scopes={['plot', 'crop']} />
 
       {error && !ready ? (
         <div className="card"><ErrorState message={error} onRetry={reloadAll} /></div>
@@ -56,7 +65,7 @@ export default function FinancesPage() {
         </div>
       ) : (
         <div className={`dash${overview.loading ? ' is-refreshing' : ''}`}>
-          <FinanceDashboard o={o!} transactions={transactions.data!} sales={sales.data!} />
+          <FinanceDashboard o={o!} transactions={scoped(transactions.data!, o!.filter.crop_ids)} sales={scoped(sales.data!, o!.filter.crop_ids)} />
         </div>
       )}
 

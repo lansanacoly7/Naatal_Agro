@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { AlertCircle, Download, FileText, Printer } from 'lucide-react';
 import { api, errorMessage } from '../core/api';
 import { useApi } from '../core/useApi';
-import { periodLabel, usePeriod } from '../core/period';
+import FilterBar from '../components/FilterBar';
+import { periodLabel, useFilterQuery, usePeriod } from '../core/period';
 import type { Overview } from '../core/enterprise';
 import { date, fcfa, num, pct } from '../core/format';
-import { PeriodPicker } from '../components/dashboard';
 import { ErrorState, Logo, Money, Spinner } from '../components/ui';
 
 const SECTIONS: [string, string][] = [
@@ -16,11 +16,12 @@ const SECTIONS: [string, string][] = [
 type Report = Overview & { sections: string[] };
 
 export default function ReportsPage() {
-  const { period } = usePeriod();
+  const { period, scope } = usePeriod();
+  const query = useFilterQuery(['plot', 'crop']);
   const [chosen, setChosen] = useState<string[]>(SECTIONS.map(([k]) => k));
   const [downloading, setDownloading] = useState(false);
   const [dlError, setDlError] = useState<string | null>(null);
-  const params = { start: period.start, end: period.end, sections: chosen.join(',') };
+  const params = { ...query, sections: chosen.join(',') };
   const { data, error, loading, reload } = useApi<Report>(chosen.length ? '/enterprise/reports/' : null, params);
 
   const toggle = (k: string) => setChosen((c) => (c.includes(k) ? c.filter((x) => x !== k) : SECTIONS.map(([s]) => s).filter((s) => s === k || c.includes(s))));
@@ -55,7 +56,7 @@ export default function ReportsPage() {
           <p>Choisissez la période et les rubriques, puis imprimez le rapport (ou enregistrez-le en PDF) ou téléchargez-le pour Excel.</p>
         </div>
       </div>
-      <PeriodPicker />
+      <FilterBar scopes={['plot', 'crop']} />
 
       <section className="card no-print" style={{ marginBottom: 20 }}>
         <div className="report-controls">

@@ -2,22 +2,24 @@ import { FormEvent, useMemo, useState } from 'react';
 import { AlertCircle, Banknote, LandPlot, Pencil, Plus, Trash2, UserCheck, UserX, Users, Wallet } from 'lucide-react';
 import { api, errorMessage } from '../core/api';
 import { useApi } from '../core/useApi';
-import { usePeriod } from '../core/period';
+import FilterBar from '../components/FilterBar';
+import { useFilterQuery, usePeriod } from '../core/period';
 import { CONTRACT_OPTIONS, Employee, Overview, PAY_BASIS_OPTIONS, PayrollPayment, Plot } from '../core/enterprise';
 import { date, fcfa, num } from '../core/format';
 import { ChartCard, DataTable, RankedBars } from '../components/charts';
-import { PeriodPicker, StatTile } from '../components/dashboard';
+import { StatTile } from '../components/dashboard';
 import Modal, { ConfirmDialog } from '../components/Modal';
 import { EmptyState, ErrorState, Field, Spinner, apiFieldErrors } from '../components/ui';
 
 const inPeriod = (d: string, p: { start: string; end: string }) => d >= p.start && d <= p.end;
 
 export default function EmployeesPage() {
-  const { period } = usePeriod();
+  const { period, scope } = usePeriod();
+  const query = useFilterQuery(['plot']);
   const employees = useApi<Employee[]>('/enterprise/employees/');
   const payroll = useApi<PayrollPayment[]>('/enterprise/payroll/');
   const plots = useApi<Plot[]>('/enterprise/plots/');
-  const overview = useApi<Overview>('/enterprise/overview/', { start: period.start, end: period.end });
+  const overview = useApi<Overview>('/enterprise/overview/', query);
   const [showInactive, setShowInactive] = useState(false);
   const [editing, setEditing] = useState<Employee | 'new' | null>(null);
   const [paying, setPaying] = useState<Employee | 'any' | null>(null);
@@ -26,8 +28,12 @@ export default function EmployeesPage() {
 
   const reloadAll = () => { employees.reload(); payroll.reload(); overview.reload(); };
   const list = employees.data || [];
-  const visible = showInactive ? list : list.filter((e) => e.is_active);
-  const payments = useMemo(() => (payroll.data || []).filter((p) => inPeriod(p.date, period)), [payroll.data, period]);
+  const inScope = scope.plot ? list.filter((e) => e.plot === scope.plot) : list;
+  const visible = showInactive ? inScope : inScope.filter((e) => e.is_active);
+  const payments = useMemo(() => {
+    const ids = scope.plot ? new Set((employees.data || []).filter((e) => e.plot === scope.plot).map((e) => e.id)) : null;
+    return (payroll.data || []).filter((p) => inPeriod(p.date, period) && (!ids || ids.has(p.employee)));
+  }, [payroll.data, employees.data, period, scope.plot]);
   const error = employees.error || payroll.error || overview.error;
   const loading = !employees.data || !payroll.data || !overview.data;
 
@@ -43,7 +49,7 @@ export default function EmployeesPage() {
           <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={17} /> Ajouter un employé</button>
         </div>
       </div>
-      <PeriodPicker />
+      <FilterBar scopes={['plot']} />
 
       {error && loading ? (
         <div className="card"><ErrorState message={error} onRetry={reloadAll} /></div>

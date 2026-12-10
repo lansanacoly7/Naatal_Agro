@@ -86,12 +86,14 @@
   color-scheme: dark;
 }
 
+:root[data-text-size='large'] { font-size: 18px; }
+
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 body {
   margin: 0;
   font-family: var(--font);
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
@@ -332,18 +334,36 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .plain { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--text-2); }
 .textarea { height: auto; padding: 10px 14px; resize: vertical; }
 
-/* ---------- Période ---------- */
-.period { position: relative; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -8px 0 22px; }
-.segmented { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 11px; flex-wrap: wrap; }
-.segmented button {
-  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px;
-  background: transparent; color: var(--text-2); font-weight: 600; font-size: 0.84rem; cursor: pointer;
+/* ---------- Barre de filtres (toujours visible) ---------- */
+.filterbar {
+  position: sticky; top: var(--topbar-h); z-index: 25; display: grid; gap: 10px; margin: -8px 0 22px; padding: 14px 16px;
+  background: var(--surface); border: 2px solid color-mix(in srgb, var(--primary) 45%, transparent); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
 }
-.segmented button:hover { color: var(--text); }
-.segmented button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
-.period-custom { position: absolute; top: 44px; left: 0; z-index: 20; display: flex; gap: 10px; align-items: end; padding: 14px; box-shadow: var(--shadow-lg); flex-wrap: wrap; }
-.period-custom label { display: grid; gap: 4px; font-size: 0.8rem; font-weight: 600; color: var(--text-2); }
-.period-custom .input { height: 38px; }
+.filter-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.filter-title { display: inline-flex; align-items: center; gap: 8px; min-width: 104px; font-weight: 800; font-size: 0.92rem; color: var(--primary); }
+.filter-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer;
+  border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--text); font-weight: 700; font-size: 0.9rem;
+}
+.pill:hover { border-color: var(--primary); background: var(--primary-soft); }
+.pill.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.filter-dates label, .filter-select { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.86rem; color: var(--text-2); }
+.filter-dates .input { height: 40px; width: auto; }
+.filter-select select {
+  height: 40px; min-width: 210px; max-width: 320px; padding: 0 12px; border-radius: 10px; cursor: pointer;
+  border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--text); font-weight: 600;
+}
+.filter-select.on select { border-color: var(--primary); background: var(--primary-soft); }
+.filter-summary { font-size: 0.85rem; color: var(--text-2); border-top: 1px dashed var(--border); padding-top: 8px; }
+.filter-summary strong { color: var(--text); }
+@media (max-width: 760px) {
+  .filterbar { position: static; }
+  .filter-title { min-width: 100%; }
+  .pill { height: 36px; padding: 0 12px; font-size: 0.84rem; }
+  .filter-select, .filter-select select { width: 100%; max-width: none; }
+}
 
 /* ---------- Tuiles d'indicateurs ---------- */
 .dash { display: grid; gap: 20px; transition: opacity 0.2s; }
@@ -528,7 +548,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .report-kv strong { font-size: 0.95rem; white-space: nowrap; }
 
 @media print {
-  .sidebar, .topbar, .demo-banner, .period, .no-print, .page-head .btn { display: none !important; }
+  .sidebar, .topbar, .demo-banner, .no-print, .page-head .btn { display: none !important; }
   .shell { display: block !important; }
   .content { padding: 0 !important; max-width: none !important; }
   body { background: #fff !important; }
@@ -537,3 +557,23 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .tiles.tiles-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 1100px) { .tiles.tiles-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ---------- Connexion : téléphone ou e-mail ---------- */
+.method-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; background: var(--surface-sunken); border-radius: 14px; }
+.method-switch button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 42px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--text-2); font-weight: 700; cursor: pointer;
+}
+.method-switch button.on { background: var(--primary); color: var(--on-primary); }
+.link-btn { border: 0; background: none; padding: 0; color: var(--primary); font-weight: 800; cursor: pointer; text-decoration: underline; }
+.auth-foot { font-size: 0.9rem; }
+
+/* ---------- Profil ---------- */
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+.panel { display: grid; gap: 18px; }
+.avatar-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+img.avatar { border-radius: 50%; flex-shrink: 0; }
+.user-link { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; color: var(--text); }
+.avatar-link { display: inline-flex; border-radius: 50%; }
+.alert-success { background: var(--success-soft); color: var(--success); }
+

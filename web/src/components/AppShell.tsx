@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { FlaskConical, LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '../core/auth';
-import { initials } from '../core/format';
+import { Avatar } from '../pages/ProfilePage';
 import { NAV_SECTIONS } from '../routes';
 import { Logo, ThemeToggle } from './ui';
 
 export default function AppShell() {
-  const { user, farm, logout } = useAuth();
+  const { user, farm, preferences, logout, savePreferences } = useAuth();
   const [navOpen, setNavOpen] = useState(false);
   const location = useLocation();
 
@@ -48,11 +48,13 @@ export default function AppShell() {
 
         <div className="sidebar-foot">
           <div className="user-chip">
-            <div className="avatar" aria-hidden>{initials(displayName)}</div>
-            <div className="who">
-              <strong title={displayName}>{displayName}</strong>
-              <span>{isAdmin ? 'Administrateur' : 'Exploitant'}</span>
-            </div>
+            <Link to="/profil" className="user-link" title="Profil et paramètres">
+              <Avatar src={preferences.avatar} name={displayName} />
+              <div className="who">
+                <strong>{displayName}</strong>
+                <span>{isAdmin ? 'Administrateur' : 'Exploitant'}</span>
+              </div>
+            </Link>
             <button className="icon-btn" onClick={logout} title="Se déconnecter" aria-label="Se déconnecter">
               <LogOut size={17} />
             </button>
@@ -79,7 +81,10 @@ export default function AppShell() {
           </div>
           {farm?.is_demo && <span className="badge badge-gold">Démo</span>}
           <div className="spacer" />
-          <ThemeToggle />
+          <ThemeToggle onChange={(theme) => { savePreferences({ theme }).catch(() => undefined); }} />
+          <Link to="/profil" className="avatar-link" aria-label="Profil et paramètres" title="Profil et paramètres">
+            <Avatar src={preferences.avatar} name={displayName} size={40} />
+          </Link>
         </header>
         <main className="content">
           <Outlet />

@@ -1,20 +1,23 @@
 import csv
 import datetime
 import json
+import uuid
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.http import HttpResponse
 from rest_framework import permissions, status, views, viewsets
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 
+from apps.agriculture.models import Crop
 from apps.ai_assistant import llm
 from apps.ai_assistant.prompt_safety import guard_output, sanitize_context, security_rules, wrap_untrusted
 
 from . import services
-from .models import Employee, Equipment, Farm, MaintenanceRecord, PayrollPayment, Plot
+from .models import Employee, Equipment, Farm, MaintenanceRecord, PayrollPayment, Plot, UserPreference
 from .serializers import (EmployeeSerializer, EquipmentSerializer, FarmSerializer, MaintenanceRecordSerializer,
-                          PayrollPaymentSerializer, PlotSerializer)
+                          PayrollPaymentSerializer, PlotSerializer, UserPreferenceSerializer)
 
 MAX_PERIOD_DAYS = 366 * 5
 NO_FARM = "Aucune exploitation n'est encore créée pour ce compte."
@@ -42,6 +45,22 @@ def parse_period(params, today=None):
     return start, end
 
 
+def parse_scope(farm, params):
+    """Filtres facultatifs ``plot`` et ``crop`` : un identifiant étranger à l'exploitation est refusé."""
+    found = {}
+    for key, queryset in (('plot', Plot.objects.filter(farm=farm).prefetch_related('crops')),
+                          ('crop', Crop.objects.filter(user=farm.owner))):
+        value = params.get(key)
+        if not value:
+            found[key] = None
+            continue
+        try:
+            found[key] = queryset.get(pk=uuid.UUID(str(value)))
+        except (ValueError, ObjectDoesNotExist):
+            raise ValidationError({'detail': "Filtre inconnu pour cette exploitation."})
+    return found['plot'], found['crop']
+
+
 class FarmView(views.APIView):
     """L'exploitation du compte connecté : lecture, création (première visite) et modification."""
     permission_classes = [permissions.IsAuthenticated]
@@ -59,6 +78,22 @@ class FarmView(views.APIView):
 
     def patch(self, request):
         serializer = FarmSerializer(get_farm(request.user), data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+
+class PreferenceView(views.APIView):
+    """Réglages personnels (photo, thème, période par défaut…). Disponibles même sans exploitation."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        preference, _ = UserPreference.objects.get_or_create(user=request.user)
+        return Response(UserPreferenceSerializer(preference).data)
+
+    def patch(self, request):
+        preference, _ = UserPreference.objects.get_or_create(user=request.user)
+        serializer = UserPreferenceSerializer(preference, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
@@ -138,8 +173,10 @@ class OverviewView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
+        farm = get_farm(request.user)
         start, end = parse_period(request.query_params)
-        return Response(services.overview(get_farm(request.user), start, end))
+        plot, crop = parse_scope(farm, request.query_params)
+        return Response(services.overview(farm, start, end, plot=plot, crop=crop))
 
 
 REPORT_SECTIONS = ('finances', 'monthly', 'expenses', 'plots', 'crops', 'workforce', 'equipment', 'stock')
@@ -163,6 +200,9 @@ def report_csv(data, sections, farm):
     w.writerow([f"Rapport Naatal Agro — {farm.name}"])
     w.writerow(['Période', data['period']['start'], data['period']['end']])
     w.writerow(['Montants en FCFA'])
+    for label, key in (('Parcelle', 'plot'), ('Culture', 'crop')):
+        if data['filter'][key]:
+            w.writerow([label, data['filter'][key]['name']])
     w.writerow([])
     fin = data['finance']
     if 'finances' in sections:
@@ -228,7 +268,8 @@ class ReportView(views.APIView):
         if unknown:
             raise ValidationError({'detail': f"Section(s) inconnue(s) : {', '.join(unknown)}."})
         sections = requested or list(REPORT_SECTIONS)
-        data = services.overview(farm, start, end)
+        plot, crop = parse_scope(farm, request.query_params)
+        data = services.overview(farm, start, end, plot=plot, crop=crop)
         if request.query_params.get('export') == 'csv':
             return report_csv(data, sections, farm)
         data['sections'] = sections

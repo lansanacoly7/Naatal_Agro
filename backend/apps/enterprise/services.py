@@ -82,19 +82,22 @@ def month_starts(start, end):
 # ----------------------------------------------------------------------------------------------------------------
 # Lectures filtrées par propriétaire
 # ----------------------------------------------------------------------------------------------------------------
-def _sales(user, start, end):
-    return (Sale.objects.filter(Q(user=user) | Q(crop__user=user), date__gte=start, date__lte=end)
-            .select_related('crop').distinct())
+# ``crops`` : liste d'identifiants de cultures quand l'écran est filtré (parcelle ou culture), sinon ``None``.
+def _sales(user, start, end, crops=None):
+    qs = (Sale.objects.filter(Q(user=user) | Q(crop__user=user), date__gte=start, date__lte=end)
+          .select_related('crop').distinct())
+    return qs if crops is None else qs.filter(crop_id__in=crops)
 
 
-def _transactions(user, start, end):
-    return Transaction.objects.filter(user=user, date__gte=start, date__lte=end)
+def _transactions(user, start, end, crops=None):
+    qs = Transaction.objects.filter(user=user, date__gte=start, date__lte=end)
+    return qs if crops is None else qs.filter(crop_id__in=crops)
 
 
-def finance_totals(user, start, end):
-    sales = list(_sales(user, start, end))
+def finance_totals(user, start, end, crops=None):
+    sales = list(_sales(user, start, end, crops))
     sales_total = sum((Decimal(str(s.total_revenue)) for s in sales), Decimal('0'))
-    txs = _transactions(user, start, end)
+    txs = _transactions(user, start, end, crops)
     other_income = sum((t.amount for t in txs.filter(transaction_type='income', sale__isnull=True)), Decimal('0'))
     expenses = sum((t.amount for t in txs.filter(transaction_type='expense')), Decimal('0'))
     revenue = sales_total + other_income
@@ -111,17 +114,17 @@ def finance_totals(user, start, end):
     }
 
 
-def monthly_series(user, start, end):
+def monthly_series(user, start, end, crops=None):
     buckets = {m: {'revenue': Decimal('0'), 'expenses': Decimal('0')} for m in month_starts(start, end)}
 
     def bucket(date):
         return buckets.get(date.replace(day=1))
 
-    for sale in _sales(user, start, end):
+    for sale in _sales(user, start, end, crops):
         b = bucket(sale.date)
         if b is not None:
             b['revenue'] += Decimal(str(sale.total_revenue))
-    for tx in _transactions(user, start, end):
+    for tx in _transactions(user, start, end, crops):
         b = bucket(tx.date)
         if b is None:
             continue
@@ -138,9 +141,9 @@ def monthly_series(user, start, end):
     } for m, v in buckets.items()]
 
 
-def expenses_by_category(user, start, end):
+def expenses_by_category(user, start, end, crops=None):
     totals = defaultdict(Decimal)
-    for tx in _transactions(user, start, end).filter(transaction_type='expense'):
+    for tx in _transactions(user, start, end, crops).filter(transaction_type='expense'):
         totals[tx.category or 'autre'] += tx.amount
     grand = sum(totals.values(), Decimal('0'))
     rows = [{
@@ -185,10 +188,13 @@ _NO_PROFITABILITY = {'revenue': None, 'costs': None, 'profit': None, 'revenue_pe
                      'profit_per_ha': None, 'harvest': []}
 
 
-def crops_overview(user, start, end, today):
+def crops_overview(user, start, end, today, crops=None):
     figures = _crop_figures(user, start, end)
+    queryset = Crop.objects.filter(user=user)
+    if crops is not None:
+        queryset = queryset.filter(id__in=crops)
     rows = []
-    for crop in Crop.objects.filter(user=user).order_by('expected_harvest_date'):
+    for crop in queryset.order_by('expected_harvest_date'):
         f = figures.get(crop.id) or {'revenue': Decimal('0'), 'costs': Decimal('0'), 'harvest': {}}
         cycle = (crop.expected_harvest_date - crop.planting_date).days
         elapsed = (today - crop.planting_date).days
@@ -209,12 +215,18 @@ def crops_overview(user, start, end, today):
     return rows
 
 
-def plots_overview(farm, start, end):
+def plots_overview(farm, start, end, only_plot=None, only_crops=None):
     figures = _crop_figures(farm.owner, start, end)
     rows = []
     for plot in farm.plots.prefetch_related('crops', 'employees').all():
         revenue, costs, harvest = Decimal('0'), Decimal('0'), defaultdict(float)
         crops = [c for c in plot.crops.all() if c.user_id == farm.owner_id]
+        if only_plot is not None and plot.id != only_plot.id:
+            continue
+        if only_crops is not None:
+            crops = [c for c in crops if c.id in only_crops]
+            if not crops and only_plot is None:
+                continue
         for crop in crops:
             f = figures.get(crop.id)
             if not f:
@@ -250,18 +262,22 @@ def total_area(farm):
 # ----------------------------------------------------------------------------------------------------------------
 # Employés, matériel, stock
 # ----------------------------------------------------------------------------------------------------------------
-def workforce(farm, start, end, area):
-    active = list(Employee.objects.filter(farm=farm, is_active=True))
+def workforce(farm, start, end, area, plot=None):
+    employees = Employee.objects.filter(farm=farm)
+    payments = PayrollPayment.objects.filter(farm=farm, date__gte=start, date__lte=end)
+    if plot is not None:
+        employees = employees.filter(plot=plot)
+        payments = payments.filter(employee__plot=plot)
+    active = list(employees.filter(is_active=True))
     costs = [e.monthly_cost for e in active]
     known = [c for c in costs if c is not None]
     by_contract = defaultdict(int)
     for e in active:
         by_contract[e.get_contract_type_display()] += 1
-    paid = sum((p.amount for p in PayrollPayment.objects.filter(
-        farm=farm, date__gte=start, date__lte=end)), Decimal('0'))
+    paid = sum((p.amount for p in payments), Decimal('0'))
     return {
         'headcount': len(active),
-        'inactive_count': Employee.objects.filter(farm=farm, is_active=False).count(),
+        'inactive_count': employees.filter(is_active=False).count(),
         'by_contract': [{'label': k, 'count': v} for k, v in sorted(by_contract.items())],
         # Masse salariale mensuelle prévue : non calculable si aucun coût n'est connu
         'monthly_payroll': money(sum(known, Decimal('0'))) if known else None,
@@ -312,10 +328,12 @@ def stock_overview(user):
     }
 
 
-def upcoming_harvests(user, today):
+def upcoming_harvests(user, today, only_crops=None):
     horizon = today + datetime.timedelta(days=UPCOMING_DAYS)
     crops = (Crop.objects.filter(user=user, expected_harvest_date__gte=today, expected_harvest_date__lte=horizon)
              .exclude(status='harvested').order_by('expected_harvest_date'))
+    if only_crops is not None:
+        crops = crops.filter(id__in=only_crops)
     return [{'id': str(c.id), 'name': c.name, 'area_ha': c.area_size,
              'expected_harvest_date': c.expected_harvest_date.isoformat(),
              'days': (c.expected_harvest_date - today).days} for c in crops]
@@ -350,33 +368,59 @@ def build_alerts(finance, equipment, stock, harvests, workforce_data):
     return alerts
 
 
-def overview(farm, start, end, today=None):
+def scope_crop_ids(plot=None, crop=None):
+    """Cultures concernées par le filtre : ``None`` sans filtre, liste (éventuellement vide) sinon."""
+    if plot is None and crop is None:
+        return None
+    if plot is None:
+        return [crop.id]
+    ids = [c.id for c in plot.crops.all()]
+    if crop is None:
+        return ids
+    return [crop.id] if crop.id in ids else []
+
+
+def overview(farm, start, end, today=None, plot=None, crop=None):
     today = today or datetime.date.today()
     user = farm.owner
+    crops = scope_crop_ids(plot, crop)
     prev_start, prev_end = previous_period(start, end)
-    current = finance_totals(user, start, end)
-    previous = finance_totals(user, prev_start, prev_end)
-    area = total_area(farm)
-    workforce_data = workforce(farm, start, end, area)
+    current = finance_totals(user, start, end, crops)
+    previous = finance_totals(user, prev_start, prev_end, crops)
+    if crop is not None:
+        area = Decimal(str(crop.area_size))
+    elif plot is not None:
+        area = plot.area_ha
+    else:
+        area = total_area(farm)
+    # Les salariés sont rattachés à une parcelle, pas à une culture
+    workforce_plot = plot or (crop.enterprise_plots.filter(farm=farm).first() if crop is not None else None)
+    workforce_data = workforce(farm, start, end, area, workforce_plot)
     equipment = equipment_overview(farm, start, end, today)
     stock = stock_overview(user)
-    harvests = upcoming_harvests(user, today)
+    harvests = upcoming_harvests(user, today, crops)
+    plots = plots_overview(farm, start, end, plot, crops)
     return {
         'farm': {'id': str(farm.id), 'name': farm.name, 'region': farm.region, 'is_demo': farm.is_demo},
         'period': {'start': start.isoformat(), 'end': end.isoformat(),
                    'previous_start': prev_start.isoformat(), 'previous_end': prev_end.isoformat()},
         'area_ha': money(area),
-        'plots_count': farm.plots.count(),
+        'plots_count': len(plots) if crops is not None else farm.plots.count(),
+        'filter': {
+            'plot': {'id': str(plot.id), 'name': plot.name} if plot is not None else None,
+            'crop': {'id': str(crop.id), 'name': crop.name} if crop is not None else None,
+            'crop_ids': [str(c) for c in crops] if crops is not None else None,
+        },
         'finance': {
             'current': current,
             'previous': previous,
             'change_pct': {k: change(current[k], previous[k]) for k in ('revenue', 'expenses', 'net_profit')},
             'profit_per_ha': ratio(current['net_profit'], area),
         },
-        'monthly': monthly_series(user, start, end),
-        'expenses_by_category': expenses_by_category(user, start, end),
-        'plots': plots_overview(farm, start, end),
-        'crops': crops_overview(user, start, end, today),
+        'monthly': monthly_series(user, start, end, crops),
+        'expenses_by_category': expenses_by_category(user, start, end, crops),
+        'plots': plots,
+        'crops': crops_overview(user, start, end, today, crops),
         'workforce': workforce_data,
         'equipment': equipment,
         'stock': stock,

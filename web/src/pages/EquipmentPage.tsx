@@ -2,10 +2,11 @@ import { FormEvent, useMemo, useState } from 'react';
 import { AlertCircle, AlertOctagon, CalendarClock, Pencil, Plus, Tractor, Trash2, Wallet, Wrench } from 'lucide-react';
 import { api, errorMessage } from '../core/api';
 import { useApi } from '../core/useApi';
-import { usePeriod } from '../core/period';
+import FilterBar from '../components/FilterBar';
+import { useFilterQuery, usePeriod } from '../core/period';
 import { CONDITION_OPTIONS, EQUIPMENT_TYPE_OPTIONS, Equipment, MaintenanceRecord, Overview } from '../core/enterprise';
 import { date, fcfa, num } from '../core/format';
-import { PeriodPicker, StatTile } from '../components/dashboard';
+import { StatTile } from '../components/dashboard';
 import Modal, { ConfirmDialog } from '../components/Modal';
 import { EmptyState, ErrorState, Field, Spinner, apiFieldErrors } from '../components/ui';
 
@@ -19,10 +20,11 @@ function daysUntil(d: string) {
 }
 
 export default function EquipmentPage() {
-  const { period } = usePeriod();
+  const { period, scope } = usePeriod();
+  const query = useFilterQuery([]);
   const equipment = useApi<Equipment[]>('/enterprise/equipment/');
   const maintenance = useApi<MaintenanceRecord[]>('/enterprise/maintenance/');
-  const overview = useApi<Overview>('/enterprise/overview/', { start: period.start, end: period.end });
+  const overview = useApi<Overview>('/enterprise/overview/', query);
   const [editing, setEditing] = useState<Equipment | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Equipment | null>(null);
   const [servicing, setServicing] = useState<Equipment | 'any' | null>(null);
@@ -49,7 +51,7 @@ export default function EquipmentPage() {
           <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={17} /> Ajouter du matériel</button>
         </div>
       </div>
-      <PeriodPicker />
+      <FilterBar />
 
       {error && loading ? (
         <div className="card"><ErrorState message={error} onRetry={reloadAll} /></div>

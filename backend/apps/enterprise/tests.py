@@ -320,3 +320,63 @@ class EmptyPlotTests(APITestCase):
         plot = self.client.get(BASE + 'overview/').data['plots'][0]
         self.assertIsNone(plot['profit'])
         self.assertIsNone(plot['profit_per_ha'])
+
+
+class ScopeFilterTests(APITestCase):
+    """Filtrer par parcelle ou par culture ne compte que ce qui lui est rattaché."""
+
+    def setUp(self):
+        self.user = make_user('filtre')
+        self.client.force_authenticate(self.user)
+        self.farm = Farm.objects.create(owner=self.user, name='Ferme')
+        self.onion, self.millet = make_crop(self.user, 'Oignon', area=2.0), make_crop(self.user, 'Mil', area=8.0)
+        self.north = Plot.objects.create(farm=self.farm, name='Nord', area_ha=Decimal('2'))
+        self.south = Plot.objects.create(farm=self.farm, name='Sud', area_ha=Decimal('8'))
+        self.north.crops.add(self.onion)
+        self.south.crops.add(self.millet)
+        for crop, amount in ((self.onion, 1000), (self.millet, 5000)):
+            Transaction.objects.create(user=self.user, transaction_type='expense', amount=amount, date=TODAY, crop=crop)
+        Transaction.objects.create(user=self.user, transaction_type='expense', amount=700, date=TODAY)
+
+    def expenses(self, query=''):
+        return self.client.get(BASE + 'overview/' + query).data['finance']['current']['expenses']
+
+    def test_without_filter_everything_counts(self):
+        self.assertEqual(self.expenses(), 6700)
+
+    def test_plot_filter(self):
+        data = self.client.get(BASE + f'overview/?plot={self.north.id}').data
+        self.assertEqual(data['finance']['current']['expenses'], 1000)
+        self.assertEqual([p['name'] for p in data['plots']], ['Nord'])
+        self.assertEqual([c['name'] for c in data['crops']], ['Oignon'])
+        self.assertEqual(data['area_ha'], 2)
+        self.assertEqual(data['filter']['plot']['name'], 'Nord')
+
+    def test_crop_filter(self):
+        self.assertEqual(self.expenses(f'?crop={self.millet.id}'), 5000)
+
+    def test_crop_outside_the_chosen_plot_matches_nothing(self):
+        self.assertEqual(self.expenses(f'?plot={self.north.id}&crop={self.millet.id}'), 0)
+
+    def test_foreign_or_invalid_identifier_is_refused(self):
+        other = make_user('voisin')
+        foreign = make_crop(other, 'Riz')
+        self.assertEqual(self.client.get(BASE + f'overview/?crop={foreign.id}').status_code, 400)
+        self.assertEqual(self.client.get(BASE + 'overview/?plot=abc').status_code, 400)
+
+
+class PreferenceTests(APITestCase):
+    def setUp(self):
+        self.client.force_authenticate(make_user('reglages'))
+
+    def test_defaults_then_update(self):
+        self.assertEqual(self.client.get(BASE + 'preferences/').data['theme'], 'system')
+        response = self.client.patch(BASE + 'preferences/', {'theme': 'dark', 'hidden_alerts': ['harvest']}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get(BASE + 'preferences/').data['hidden_alerts'], ['harvest'])
+
+    def test_bad_avatar_and_unknown_alert_are_refused(self):
+        self.assertEqual(self.client.patch(BASE + 'preferences/', {'avatar': 'https://exemple.sn/x.png'},
+                                           format='json').status_code, 400)
+        self.assertEqual(self.client.patch(BASE + 'preferences/', {'hidden_alerts': ['pirate']},
+                                           format='json').status_code, 400)
