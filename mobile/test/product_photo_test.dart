@@ -45,7 +45,7 @@ void main() {
       areaSize: 1,
       location: 'Thiès',
     );
-    expect(productImageCandidates(crop.imageNames).first, 'assets/images/products/poivron.png');
+    expect(productImageCandidates(crop.imageNames).first, 'assets/images/products/poivron.webp');
   });
 
   testWidgets('sans aucune image, une feuille s\'affiche, jamais le logo', (tester) async {
@@ -68,6 +68,6 @@ void main() {
     }
     final image = tester.widgetList<Image>(find.byType(Image)).last; // les essais ratés restent dans l'arbre, le dernier est celui qui s'affiche
     expect(image.fit, BoxFit.cover);
-    expect(image.image.toString(), contains('poivron.png'));
+    expect(image.image.toString(), contains('poivron.webp'));
   });
 }

@@ -137,7 +137,8 @@ class PriceViewSet(viewsets.ReadOnlyModelViewSet):
             days = min(max(int(request.query_params.get('days', 30)), 1), 365)
         except ValueError:
             raise ValidationError({'days': 'Nombre de jours invalide.'})
-        qs = Price.objects.filter(product_name__icontains=product)
+        # Une courbe ne montre que des prix réellement relevés : les prix d'estimation se ressemblent tous
+        qs = Price.objects.filter(product_name__icontains=product).exclude(source='generated')
         market = request.query_params.get('market')
         if market:
             qs = qs.filter(market_id=market)
@@ -145,7 +146,7 @@ class PriceViewSet(viewsets.ReadOnlyModelViewSet):
         if newest is None:
             return Response([])
         if qs.filter(date=newest, source='wfp').exists():
-            days = 365  # relevés officiels mensuels : un mois ne donnerait qu'un point
+            days = 730  # relevés officiels mensuels : deux ans montrent la vraie tendance et les saisons
         series = (
             qs.filter(date__gte=newest - timedelta(days=days - 1))
             .values('date')

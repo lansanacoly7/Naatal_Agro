@@ -58,7 +58,7 @@ class AnswerQuestionTests(TestCase):
 
     def test_unknown_crop_gets_a_flagged_general_answer(self):
         with patch(LLM, return_value='Le fonio aime les sols légers.'):
-            result = answer_question('Comment cultiver le fonio ?')
+            result = answer_question('Comment cultiver le quinoa ?')
         self.assertEqual(result['origin'], 'general')
         self.assertIn('non issue de nos fiches vérifiées', result['answer'])
         self.assertEqual(result['sources'], [])
@@ -70,7 +70,7 @@ class AnswerQuestionTests(TestCase):
 
     def test_unknown_crop_without_llm_reports_unavailability(self):
         with patch(LLM, return_value=None):
-            result = answer_question('Comment cultiver le fonio ?')
+            result = answer_question('Comment cultiver le quinoa ?')
         self.assertIn('temporairement indisponible', result['answer'])
 
     def test_image_diagnosis_stays_general(self):
@@ -131,7 +131,7 @@ class AskEndpointOriginTests(TestCase):
     def test_client_cannot_forge_origin_or_sources(self):
         with patch(LLM, return_value=None):
             response = self.client.post(
-                '/api/ai/ask/', {'query': 'Comment cultiver le fonio ?', 'origin': 'database',
+                '/api/ai/ask/', {'query': 'Comment cultiver le quinoa ?', 'origin': 'database',
                                  'sources': [{'number': 1, 'title': 'faux'}]}, format='json')
         self.assertEqual(response.json()['origin'], 'general')
         self.assertEqual(response.json()['sources'], [])

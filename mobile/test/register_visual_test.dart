@@ -59,13 +59,13 @@ Future<void> _precache(WidgetTester tester, List<String> assets) async {
 }
 
 const _cropImages = [
-  'assets/images/products/arachide.png',
-  'assets/images/products/oignon_local.png',
-  'assets/images/products/carotte.png',
-  'assets/images/products/riz.png',
-  'assets/images/products/gombo.png',
-  'assets/images/products/mil.png',
-  'assets/images/products/tomate.png',
+  'assets/images/products/arachide.webp',
+  'assets/images/products/oignon_local.webp',
+  'assets/images/products/carotte.webp',
+  'assets/images/products/riz.webp',
+  'assets/images/products/gombo.webp',
+  'assets/images/products/mil.webp',
+  'assets/images/products/tomate.webp',
 ];
 
 void main() {

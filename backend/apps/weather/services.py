@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 FORECAST_URL = 'https://api.open-meteo.com/v1/forecast'
 GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search'
-TIMEOUT = 10
+TIMEOUT = 6
 WEATHER_CACHE_SECONDS = 15 * 60
 PLACE_CACHE_SECONDS = 7 * 24 * 3600
 
@@ -110,6 +110,54 @@ def _get_json(url, params):
         raise WeatherUnavailable('Réponse météo illisible.') from exc
 
 
+# Grandes villes, relevées dans la même source (10/12/2026) : elles restent trouvables quand la recherche de lieux est en panne
+KNOWN_TOWNS = {
+    'dakar': ('Dakar', 'Dakar', 14.694, -17.444),
+    'thies': ('Thiès', 'Thiès', 14.789, -16.926),
+    'kaolack': ('Kaolack', 'Kaolack', 14.152, -16.073),
+    'ziguinchor': ('Ziguinchor', 'Ziguinchor', 12.568, -16.273),
+    'saint louis': ('Saint-Louis', 'Saint-Louis', 16.018, -16.490),
+    'diourbel': ('Diourbel', 'Diourbel', 14.648, -16.244),
+    'louga': ('Louga', 'Louga', 15.619, -16.224),
+    'fatick': ('Fatick', 'Fatick', 14.332, -16.405),
+    'kolda': ('Kolda', 'Kolda', 12.894, -14.941),
+    'matam': ('Matam', 'Matam', 15.656, -13.255),
+    'tambacounda': ('Tambacounda', 'Tambacounda', 13.771, -13.667),
+    'kaffrine': ('Kaffrine', 'Kaffrine', 14.106, -15.551),
+    'kedougou': ('Kédougou', 'Kédougou', 12.556, -12.181),
+    'sedhiou': ('Sédhiou', 'Sédhiou', 12.708, -15.557),
+    'mbour': ('Mbour', 'Thiès', 14.422, -16.964),
+    'touba': ('Touba', 'Diourbel', 14.862, -15.875),
+    'rufisque': ('Rufisque', 'Dakar', 14.715, -17.273),
+    'pikine': ('Pikine', 'Dakar', 14.765, -17.391),
+    'tivaouane': ('Tivaouane', 'Thiès', 14.952, -16.815),
+    'richard toll': ('Richard-Toll', 'Saint-Louis', 16.462, -15.701),
+    'podor': ('Podor', 'Saint-Louis', 16.649, -14.961),
+}
+
+MAIN_TOWN_POPULATION = 10_000
+MAIN_TOWN_RATIO = 10
+
+
+def _main_town(name, results):
+    """
+    La grande ville qui porte ce nom, quand elle domine nettement. « Thiès » ou « Dakar » désignent la ville, pas
+    l'aérodrome ni un hameau homonyme : demander « lequel ? » rendait la météo inutilisable. Sans ville dominante
+    (villages de taille comparable), renvoie ``None`` et on demande.
+    """
+    wanted = _normalize(name).replace('-', ' ')
+    same = [r for r in results
+            if _normalize(r['name']).replace('-', ' ') == wanted and not r.get('kind', '').startswith('AIR')]
+    if not same:
+        return None
+    same.sort(key=lambda r: r.get('population', 0), reverse=True)
+    biggest = same[0].get('population', 0)
+    second = same[1].get('population', 0) if len(same) > 1 else 0
+    if biggest >= MAIN_TOWN_POPULATION and biggest >= MAIN_TOWN_RATIO * second:
+        return same[0]
+    return None
+
+
 def resolve_place(text):
     """
     Position d'un lieu du Sénégal à partir de son nom (« Keur Massar », « Keur Massar, Dakar »).
@@ -122,12 +170,19 @@ def resolve_place(text):
     if not name:
         raise UnknownPlace('Aucun lieu indiqué.')
 
-    key = f'wx:geo:{_normalize(name)}'
+    key = f'wx:geo2:{_normalize(name)}'
     results = cache.get(key)
     if results is None:
-        data = _get_json(GEOCODING_URL, {'name': name, 'count': 10, 'language': 'fr', 'countryCode': 'SN', 'format': 'json'})
+        try:
+            data = _get_json(GEOCODING_URL, {'name': name, 'count': 10, 'language': 'fr', 'countryCode': 'SN', 'format': 'json'})
+        except WeatherUnavailable:
+            known = KNOWN_TOWNS.get(_normalize(name).replace('-', ' '))
+            if known and not hint:
+                return {'name': known[0], 'admin1': known[1], 'lat': known[2], 'lon': known[3]}
+            raise
         results = [
-            {'name': r.get('name', name), 'admin1': r.get('admin1') or '', 'lat': r['latitude'], 'lon': r['longitude']}
+            {'name': r.get('name', name), 'admin1': r.get('admin1') or '', 'lat': r['latitude'], 'lon': r['longitude'],
+             'kind': r.get('feature_code') or '', 'population': r.get('population') or 0}
             for r in data.get('results') or []
             if r.get('country_code') == 'SN' and 'latitude' in r and 'longitude' in r
         ]
@@ -138,6 +193,9 @@ def resolve_place(text):
         results = narrowed or results
     if not results:
         raise UnknownPlace(f'Aucun lieu du Sénégal ne s\'appelle « {name} ».')
+    main = _main_town(name, results)
+    if main and not hint:
+        return main
     distinct = {(round(r['lat'], 2), round(r['lon'], 2)) for r in results}
     if len(distinct) > 1:
         raise AmbiguousPlace([

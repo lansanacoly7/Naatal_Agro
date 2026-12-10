@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from apps.finances.categories import normalize_text
 
-from . import actions, proposals
+from . import actions, proposals, quick
 from .numbers_fr import parse_amount
 from .scheduling import parse_schedule, strip_time_expressions
 
@@ -249,6 +249,13 @@ def _is_question(text):
     return text.strip().endswith('?') or bool(_QUESTION_START.match(normalize_text(text).strip()))
 
 
+def _changes_subject(text):
+    """Une question (sans chiffre) pendant qu'on attend une précision : la personne est passée à autre chose."""
+    if any(ch.isdigit() for ch in text):
+        return False
+    return _is_question(text) or bool(re.search(r"\b(solde|bilan|meteo|bonjour|salut|depenses?|stock|temps|pluie)\b", normalize_text(text)))
+
+
 def _numbers(text):
     """Nombres d'une phrase avec leur rôle : quantité (+ unité), prix unitaire, total, montant quelconque, ou nombre nu."""
     found = {'quantity': None, 'unit': None, 'unit_price': None, 'total_price': None, 'money': None, 'bare': []}
@@ -281,7 +288,7 @@ def _tail_after(text, pattern):
 
 
 def _clean_description(tail):
-    tail = re.sub(r"\d[\d\s.,]*\s*(?:fcfa|cfa|francs?|f)?\b", ' ', tail, flags=re.IGNORECASE)
+    tail = re.sub(r"(?:(?<!\w)(?:à|a)\s+)?\d[\d\s.,]*\s*(?:(?:mille|millions?|k)\b\s*)?(?:fcfa|cfa|francs?|f)?\b", ' ', tail, flags=re.IGNORECASE)
     tail = re.sub(r"^(?:(?:pour|de|du|des|le|la|les|un|une|mes|mon|ma)\s+|(?:l|d)['’]\s*)+", '', tail.strip(), flags=re.IGNORECASE)
     tail = re.sub(r"\b(?:aujourd['’]hui|hier|ce matin|ce soir|demain)\b", ' ', tail, flags=re.IGNORECASE)
     return re.sub(r"\s{2,}", ' ', tail).strip(" .,;:!?-")
@@ -393,7 +400,9 @@ def _start_draft(text, intent, user):
     if intent.get('note'):
         return None
     return (_partial_expense(text, user) or _partial_sale(text, user) or _partial_stock_set(text, user)
-            or _partial_stock_add(text, user))
+            or _partial_stock_add(text, user)
+            # Formulations courtes (« engrais 5000 », « vendu 50 kilos d'oignon 400 »)
+            or quick.sale(text, user) or quick.expense(text, user))
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -600,6 +609,9 @@ def handle_turn(user, conversation, text, intent, context='general'):
     ``intent`` est le résultat de ``actions.detect_action_intent`` pour ce message.
     """
     draft = active_draft(conversation)
+    if draft and _changes_subject(text):
+        clear_draft(conversation)  # la personne pose une autre question : on ne la prend pas pour la réponse attendue
+        return None
     if draft:
         if draft.get('agent'):
             return None  # brouillon de l'agent d'actions (farm_agent) : c'est lui qui le poursuit

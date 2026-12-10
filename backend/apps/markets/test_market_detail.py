@@ -55,8 +55,8 @@ class OverviewApiTests(APITestCase):
         self.other = Market.objects.create(name='Autre marché', region='Dakar', location_gps='14.70,-17.45')
         Product.objects.create(name='Oignon', category='legume', is_trending=True, current_price=435)
         for i in range(25):
-            Price.objects.create(market=self.market, product_name='Oignon', price=400 + i * 2, trend='up', date=day(24 - i))
-            Price.objects.create(market=self.other, product_name='Oignon', price=500, trend='stable', date=day(24 - i))
+            Price.objects.create(market=self.market, product_name='Oignon', price=400 + i * 2, trend='up', date=day(24 - i), source='releve')
+            Price.objects.create(market=self.other, product_name='Oignon', price=500, trend='stable', date=day(24 - i), source='releve')
         Price.objects.create(market=self.market, product_name='Mil', price=300, trend='stable', date=day(0))
 
     def get(self):
@@ -127,7 +127,11 @@ class RouteApiTests(APITestCase):
         self.market.location_gps = '14.7136,-17.2758'
         self.market.save()
         url = self.url(f'lat={keur_massar[0]}&lon={keur_massar[1]}')
-        with patch('apps.markets.routing.requests.get', side_effect=[osrm_reply(10.0, 12), osrm_reply(10.7, 143)]):
+        # L'heure est fixée (un lundi à 8 h) : sinon le test ne réussit qu'aux heures de pointe réelles
+        monday_8am = datetime.datetime(2026, 10, 19, 8, 0, tzinfo=datetime.timezone.utc)
+        with patch('apps.markets.routing.requests.get', side_effect=[osrm_reply(10.0, 12), osrm_reply(10.7, 143)]), \
+                patch('apps.markets.traffic.datetime') as clock:
+            clock.now.return_value = monday_8am
             data = self.client.get(url).data
         car = data['car']
         self.assertIsNotNone(car)

@@ -172,7 +172,8 @@ def build_overview(market):
     for name, rows in by_product.items():
         series = _daily_series(rows)
         last_day, current = series[-1]
-        week_ago = _price_on_or_before(series, last_day - timedelta(days=7))
+        estimated = source_of.get(name) == 'generated'  # prix d'estimation : ni courbe, ni évolution, ni prévision
+        week_ago = None if estimated else _price_on_or_before(series, last_day - timedelta(days=7))
         values = [p for _, p in series]
         peers = market_prices.get(name, {})
         cheaper_markets = sum(1 for other, p in peers.items() if other != market.id and p < current)
@@ -189,8 +190,8 @@ def build_overview(market):
             'observed_days': len(series),
             'markets_compared': len(peers),
             'cheaper_markets': cheaper_markets if len(peers) > 1 else None,
-            'history': [{'date': d.isoformat(), 'price': round(p, 0)} for d, p in series],
-            'forecast': forecast_from_series(series),
+            'history': [] if estimated else [{'date': d.isoformat(), 'price': round(p, 0)} for d, p in series],
+            'forecast': None if estimated else forecast_from_series(series),
             'is_trending': name in trending,
             # Origine du dernier relevé : seul un relevé officiel porte une mention de source
             'source': OFFICIAL_SOURCES.get(source_of.get(name, '')),

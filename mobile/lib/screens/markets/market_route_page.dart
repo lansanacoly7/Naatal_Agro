@@ -7,11 +7,16 @@ import '../../ui/map_tiles.dart';
 import '../../ui/ui.dart';
 import 'market_page_data.dart';
 
-/// Le trajet tracé sur la carte entre la position de la personne et le marché, en voiture ou à pied.
+/// Le trajet tracé sur la carte entre la position de la personne et un marché (ou son champ), en voiture ou à pied.
 class MarketRoutePage extends StatefulWidget {
-  const MarketRoutePage({super.key, required this.market, required this.route, required this.origin});
+  const MarketRoutePage({super.key, this.market, this.title, this.destinationPin, required this.route, required this.origin})
+      : assert(market != null || title != null);
 
-  final MarketOverview market;
+  final MarketOverview? market;
+
+  /// Titre et balise d'arrivée quand on ne va pas à un marché.
+  final String? title;
+  final Widget? destinationPin;
   final MarketRoute route;
   final LatLng origin;
 
@@ -35,7 +40,7 @@ class _MarketRoutePageState extends State<MarketRoutePage> {
       backgroundColor: c.bg,
       appBar: AppBar(
         backgroundColor: c.bg,
-        title: Text(widget.market.name, style: T.title(color: c.ink)),
+        title: Text(widget.title ?? widget.market!.name, style: T.title(color: c.ink)),
       ),
       body: Column(
         children: [
@@ -73,10 +78,11 @@ class _MarketRoutePageState extends State<MarketRoutePage> {
                           ),
                           Marker(
                             point: widget.route.destination,
-                            width: 56,
-                            height: MapPin.heightFor(44),
+                            width: widget.destinationPin == null ? 56 : 78,
+                            height: widget.destinationPin == null ? MapPin.heightFor(44) : MapPin.heightFor(62) * 1.2,
                             alignment: Alignment.topCenter,
-                            child: MapPin(color: NaatalColors.light.domainMarches, child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 22)),
+                            child: widget.destinationPin ??
+                                MapPin(color: NaatalColors.light.domainMarches, child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 22)),
                           ),
                         ],
                       ),

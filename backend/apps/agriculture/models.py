@@ -20,6 +20,9 @@ class Crop(models.Model):
     status = models.CharField(max_length=50, default='active')
     area_size = models.FloatField(help_text="Surface en hectares")
     location = models.CharField(max_length=255)
+    # Position exacte du champ, relevée sur place ou placée sur la carte ; vide tant que la personne ne l'a pas donnée
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -58,6 +61,7 @@ class Activity(models.Model):
     description = models.TextField(blank=True, default='')
     date = models.DateField()
     cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    done_at = models.DateTimeField(null=True, blank=True, help_text="Quand la personne a dit « c'est fait »")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

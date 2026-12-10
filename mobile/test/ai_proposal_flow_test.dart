@@ -149,7 +149,7 @@ void main() {
       final messages = chat.state.messages;
       final card = messages.firstWhere((m) => m.interactionId == 'p-1');
       expect(card.actionData!.isExecuted, isTrue, reason: 'la carte de la proposition reflète l\'état du serveur');
-      expect(messages.any((m) => m.isUser && m.text == 'Oui, je confirme'), isTrue);
+      expect(messages.any((m) => m.isUser && m.text == 'Oui'), isTrue);
       expect(messages.last.interactionId, 'o-1');
       expect(messages.last.actionData!.isProposal, isFalse);
       expect(messages.last.actionData!.isExecuted, isTrue);

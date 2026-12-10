@@ -56,7 +56,7 @@ class RetrievalTests(TestCase):
         self.assertEqual(result.missing[0][1], 'Maladies et ravageurs')
 
     def test_unknown_crop_is_agricultural_but_has_no_sheet(self):
-        result = retrieve('Comment cultiver le fonio ?')
+        result = retrieve('Comment cultiver le quinoa ?')
         self.assertEqual(result.guides, [])
         self.assertEqual(result.sections, [])
         self.assertTrue(result.is_agricultural)

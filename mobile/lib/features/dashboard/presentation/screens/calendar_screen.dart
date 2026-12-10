@@ -43,7 +43,7 @@ class CalendarScreen extends ConsumerWidget {
             data: (crops) {
               if (crops.isEmpty) {
                 return const EmptyState(
-                  imageAsset: 'assets/images/ui/ui_premiere_culture.jpg',
+                  imageAsset: 'assets/images/ui/ui_premiere_culture.webp',
                   icon: Icons.calendar_month_rounded,
                   title: 'Aucune culture en cours',
                   message: 'Ajoutez une parcelle pour générer automatiquement son calendrier de semis et de récolte.',
@@ -76,7 +76,7 @@ class CalendarScreen extends ConsumerWidget {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(Radii.xl),
                         image: const DecorationImage(
-                          image: AssetImage('assets/images/ui/ui_cultures.jpg'),
+                          image: AssetImage('assets/images/ui/ui_cultures.webp'),
                           fit: BoxFit.cover,
                         ),
                         boxShadow: [

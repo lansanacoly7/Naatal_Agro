@@ -21,6 +21,7 @@ from django.utils import timezone
 
 from apps.finances.categories import normalize_text
 
+from . import quick
 from . import llm
 from .prompt_safety import sanitize_text, wrap_untrusted
 
@@ -869,7 +870,9 @@ def handle(user, conversation, text, intent, context='general'):
     mine = draft if draft and draft.get('agent') else None
     if draft and not mine:
         return None  # un autre dialogue (vente, dépense…) est en cours
-    if not mine and not looks_actionable(text):
+    # « arrosage tomate », « j'ai récolté 200 kg » : compris sans modèle de langage
+    found = None if mine else quick.farm_task(user, text)
+    if not mine and not found and not looks_actionable(text):
         return None
 
     if mine and classify_reply(text) == 'cancel':
@@ -880,7 +883,9 @@ def handle(user, conversation, text, intent, context='general'):
 
     tool, params = None, {}
     shortcut = _short_answer(user, mine, text) if mine else None
-    if shortcut:
+    if found:
+        tool, params = found
+    elif shortcut:
         tool, params = mine['action_type'], shortcut
     else:
         understood = understand(user, text, pending=({'action_type': mine['action_type'], 'asking': mine.get('asking'),

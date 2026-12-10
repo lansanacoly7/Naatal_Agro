@@ -5,7 +5,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from apps.agriculture.models import Activity, Crop
+from apps.agriculture.models import Activity, Crop, CropCalendarEntry
 from apps.inventory.models import StockItem
 from apps.markets.models import Market, Price, Product
 from apps.notifications.models import Notification
@@ -64,16 +64,54 @@ class DashboardTests(TestCase):
         titles = [e['title'] for e in self.client.get('/api/dashboard/').json()['calendarEvents']]
         self.assertEqual(titles, ['Semis'])
 
+    def test_a_task_marked_done_stays_visible_as_done(self):
+        crop = self._crop(self.ali, 1)
+        task = Activity.objects.create(crop=crop, activity_type='Arrosage', date=timezone.now().date())
+        event = self.client.get('/api/dashboard/').json()['calendarEvents'][0]
+        self.assertEqual((event['id'], event['is_completed']), (str(task.id), False))
+
+        done = self.client.patch(
+            f'/api/agriculture/activities/{task.id}/', {'done_at': timezone.now().isoformat()}, format='json')
+
+        self.assertEqual(done.status_code, status.HTTP_200_OK)
+        self.assertTrue(self.client.get('/api/dashboard/').json()['calendarEvents'][0]['is_completed'])
+
     def test_weather_prefers_user_region(self):
         today = timezone.now().date()
         WeatherData.objects.create(location='Dakar', temperature=25, humidity=70, rainfall=0, forecast_date=today)
         WeatherData.objects.create(location='Thiès', temperature=33, humidity=40, rainfall=0, forecast_date=today - timedelta(days=1))
         self.assertEqual(self.client.get('/api/dashboard/').json()['weather']['location'], 'Thiès')
 
-    def test_featured_products_come_from_database(self):
-        Product.objects.create(name='Oignon', category='LÉGUME', current_price=400, is_trending=True, image_asset='x.png')
+    def _period(self, name, zone, reason, month):
+        field = 'harvest' if reason == 'harvest' else 'sow'
+        CropCalendarEntry.objects.create(
+            crop_key=name.lower(), crop_name=name, category='legume', zone=zone, source_key='fao',
+            **{f'{field}_start_month': month, f'{field}_end_month': month})
+
+    def test_featured_products_are_those_of_the_month_in_the_users_zone(self):
+        CropCalendarEntry.objects.all().delete()
+        month = timezone.localdate().month
+        other_month = month % 12 + 1
+        self._period('Tomate', 'niayes', 'sow', month)        # à semer, zone de Thiès
+        self._period('Oignon', 'bassin', 'harvest', month)    # récolte, zone de Thiès
+        self._period('Riz', 'casamance', 'harvest', month)    # autre zone
+        self._period('Mil', 'bassin', 'harvest', other_month)  # autre mois
+        Product.objects.create(name='Oignon Local', category='LÉGUME', current_price=999, image_asset='x.png')
+        market = Market.objects.create(name='Marché A', region='Thiès')
+        Price.objects.create(market=market, product_name='Oignon Local', price=400, date=timezone.localdate(), source='wfp')
+        Price.objects.create(market=market, product_name='Tomate', price=700, date=timezone.localdate(), source='generated')
+
         featured = self.client.get('/api/dashboard/').json()['featuredProducts']
-        self.assertEqual(featured[0]['name'], 'Oignon')
+
+        self.assertEqual([(f['name'], f['reason']) for f in featured], [('Oignon Local', 'harvest'), ('Tomate', 'sow')])
+        self.assertEqual(featured[0]['price'], 400)   # le relevé réel, pas le prix du catalogue
+        self.assertIsNone(featured[1]['price'])       # une estimation n'est pas un prix
+        self.assertEqual(featured[0]['place'], 'Thiès')
+
+    def test_no_calendar_means_no_featured_product(self):
+        CropCalendarEntry.objects.all().delete()
+        Product.objects.create(name='Oignon', category='LÉGUME', current_price=400, is_trending=True, image_asset='x.png')
+        self.assertEqual(self.client.get('/api/dashboard/').json()['featuredProducts'], [])
 
 
 class DashboardPricesAndWeatherTests(TestCase):
@@ -113,8 +151,8 @@ class DashboardPricesAndWeatherTests(TestCase):
 
     def test_change_percent_compares_with_a_week_earlier(self):
         self._crop('Oignon')
-        Price.objects.create(market=self.m1, product_name='Oignon', price=400, date=self.today - timedelta(days=8))
-        Price.objects.create(market=self.m1, product_name='Oignon', price=440, date=self.today)
+        Price.objects.create(market=self.m1, product_name='Oignon', price=400, date=self.today - timedelta(days=8), source='releve')
+        Price.objects.create(market=self.m1, product_name='Oignon', price=440, date=self.today, source='releve')
         market = self.client.get('/api/dashboard/').json()['markets'][0]
         self.assertEqual(market['change_percent'], 10.0)
         self.assertEqual(market['trend'], 'up')

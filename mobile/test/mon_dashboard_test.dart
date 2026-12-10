@@ -41,21 +41,18 @@ void main() {
     await tester.pumpAndSettle();
 
     // Vérification : les montants réels sont bien affichés
-    expect(find.text('+350 000 F'), findsOneWidget); // Solde net
-    expect(find.textContaining('500 000 F'), findsWidgets); // Recettes
-    expect(find.textContaining('150 000 F'), findsWidgets); // Dépenses
-    expect(find.textContaining('Arachide décortiquée'), findsOneWidget);
-    expect(find.textContaining('500 Kg'), findsOneWidget);
+    expect(find.text('350 000 F'), findsOneWidget); // Ce qu'il reste
+    expect(find.text('500 000 F'), findsOneWidget); // Gagné
+    expect(find.text('150 000 F'), findsOneWidget); // Dépensé
+    expect(find.text('Arachide décortiquée'), findsOneWidget);
+    expect(find.text('500 Kg'), findsOneWidget);
 
-    // Vérification : les 3 sections et les boutons d'action sont présents
     expect(find.text('Mon exploitation'), findsWidgets);
-    expect(find.text('Trésorerie nette'), findsOneWidget);
-    expect(find.text('Stock valorisé'), findsOneWidget);
-    expect(find.text('Opportunités du marché'), findsOneWidget);
-    expect(find.text('Vendre'), findsOneWidget);
-    expect(find.text('Noter dépense'), findsOneWidget);
-    expect(find.text('Détails'), findsOneWidget);
-    expect(find.text('Tout voir'), findsOneWidget);
+    expect(find.text('Il vous reste'), findsOneWidget);
+    expect(find.text('Mon magasin'), findsOneWidget);
+    expect(find.text('Prix au marché'), findsOneWidget);
+    expect(find.text("J'ai vendu"), findsOneWidget);
+    expect(find.text("J'ai dépensé"), findsOneWidget);
 
     // Vérification : aucun faux montant en dur "2 450 000 FCFA"
     expect(find.text('2 450 000 FCFA'), findsNothing);
@@ -84,7 +81,7 @@ void main() {
 
     expect(find.textContaining('Votre stock est vide'), findsOneWidget);
     expect(find.text('0 F'), findsWidgets);
-    expect(find.text('Trésorerie nette'), findsOneWidget);
-    expect(find.text('Stock valorisé'), findsOneWidget);
+    expect(find.text('Il vous reste'), findsOneWidget);
+    expect(find.text('Mon magasin'), findsOneWidget);
   });
 }

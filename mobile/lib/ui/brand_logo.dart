@@ -7,7 +7,7 @@ class BrandLogo extends StatelessWidget {
   /// Hauteur du logo ; l'image est carrée (500 × 500).
   final double height;
 
-  static const asset = 'assets/images/naatal_agro_logo-removebg-preview.png';
+  static const asset = 'assets/images/naatal_agro_logo-removebg-preview.webp';
 
   @override
   Widget build(BuildContext context) {

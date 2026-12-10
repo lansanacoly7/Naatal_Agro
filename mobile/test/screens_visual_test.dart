@@ -170,7 +170,7 @@ void main() {
       await VisualHarness.shoot(tester, 'home_$tag', const DashboardScreen(), dark: dark, overrides: _overrides(), size: const Size(390, 1900));
       expect(find.textContaining('Bonjour'), findsWidgets);
       expect(find.text('Oignon'), findsWidgets);
-      expect(find.text('Relevés indicatifs, non officiels.'), findsOneWidget);
+      expect(find.textContaining('Prix officiels (PAM)'), findsOneWidget);
     });
 
     testWidgets('Accueil sans donnée ($tag)', (tester) async {
@@ -224,9 +224,9 @@ void main() {
     testWidgets('Mon Dashboard ($tag)', (tester) async {
       await VisualHarness.shoot(tester, 'mon_dashboard_$tag', const MonDashboardScreen(), dark: dark, overrides: _overrides(), size: const Size(390, 1600));
       expect(find.text('Mon exploitation'), findsWidgets);
-      expect(find.text('Trésorerie nette'), findsOneWidget);
-      expect(find.text('Stock valorisé'), findsOneWidget);
-      expect(find.text('Opportunités du marché'), findsOneWidget);
+      expect(find.text('Il vous reste'), findsOneWidget);
+      expect(find.text('Mon magasin'), findsOneWidget);
+      expect(find.text('Prix au marché'), findsOneWidget);
     });
 
     testWidgets('Nouvelle culture ($tag)', (tester) async {

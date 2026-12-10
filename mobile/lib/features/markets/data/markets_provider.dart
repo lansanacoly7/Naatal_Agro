@@ -76,6 +76,28 @@ class MarketsRepository {
     }
   }
 
+  /// La courbe d'un produit : un point par date, moyenne des marchés, uniquement des prix réellement relevés.
+  Future<List<Price>> getPriceHistory(String productName) async {
+    final response = await _apiClient.get(
+      '${AppConstants.pricesEndpoint}history/',
+      queryParams: {'product': productName},
+    );
+    if (response.statusCode != 200 || response.data is! List) {
+      throw Exception('Erreur lors du chargement des prix pour $productName (${response.statusCode})');
+    }
+    return [
+      for (final row in (response.data as List).whereType<Map>())
+        Price(
+          id: row['date'].toString(),
+          marketId: '',
+          productName: productName,
+          priceValue: (row['price'] as num).toDouble(),
+          trend: 'stable',
+          date: row['date'].toString(),
+        ),
+    ];
+  }
+
   Future<List<Price>> getPricesForProduct(String productName) async {
     final response = await _apiClient.get(
       AppConstants.pricesEndpoint,
@@ -94,6 +116,12 @@ class MarketsRepository {
 
 // Provider pour l'historique des prix réels d'un produit
 final productPriceHistoryProvider = FutureProvider.autoDispose.family<List<Price>, String>((ref, productName) async {
+  final repository = ref.watch(marketsRepositoryProvider);
+  return repository.getPriceHistory(productName);
+});
+
+/// Les derniers prix d'un produit marché par marché (pour comparer les marchés).
+final productMarketPricesProvider = FutureProvider.autoDispose.family<List<Price>, String>((ref, productName) async {
   final repository = ref.watch(marketsRepositoryProvider);
   return repository.getPricesForProduct(productName);
 });

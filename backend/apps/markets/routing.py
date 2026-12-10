@@ -40,7 +40,8 @@ def _route(profile, origin, destination):
     try:
         response = requests.get(
             PROFILES[profile].format(coords=coords),
-            params={'overview': 'simplified', 'geometries': 'geojson', 'steps': 'false'},
+            # Tracé complet : un tracé simplifié coupe les virages et fait croire qu'on marche sur l'autoroute
+            params={'overview': 'full', 'geometries': 'geojson', 'steps': 'false'},
             headers={'User-Agent': USER_AGENT}, timeout=TIMEOUT,
         )
         if response.status_code != 200:

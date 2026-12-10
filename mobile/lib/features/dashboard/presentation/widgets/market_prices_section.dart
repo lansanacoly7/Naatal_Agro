@@ -138,12 +138,25 @@ class _MarketPricesSectionState extends ConsumerState<MarketPricesSection> {
             ),
           ),
           const SizedBox(height: 8),
-          Text('Relevés indicatifs, non officiels.', style: TextStyle(color: Colors.grey.shade500, fontSize: 11)),
+          Text(
+            _sourceLine(historyAsync.valueOrNull),
+            style: TextStyle(color: context.c.ink2, fontSize: 13, fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 16),
           historyAsync.maybeWhen(data: (history) => _buildAnalyzeButton(history), orElse: () => const SizedBox.shrink()),
         ],
       ),
     );
+  }
+
+  /// D'où vient le prix affiché : un relevé officiel daté, ou une simple estimation.
+  String _sourceLine(List<Price>? history) {
+    if (history == null) return '';
+    final daily = _daily(history);
+    if (daily.isEmpty) return 'Prix estimé : pas encore de relevé officiel.';
+    const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+    final last = daily.last.date;
+    return 'Prix officiels (PAM). Dernier relevé : ${months[last.month - 1]} ${last.year}.';
   }
 
   Widget _buildProductCards() {
@@ -419,7 +432,7 @@ class _MarketPricesSectionState extends ConsumerState<MarketPricesSection> {
     }
     return Center(
       child: Text(
-        'Pas encore assez de relevés pour tracer une courbe.',
+        'Pas de vrais relevés pour ce produit : pas de courbe.',
         textAlign: TextAlign.center,
         style: TextStyle(color: context.c.ink2, fontSize: 13),
       ),

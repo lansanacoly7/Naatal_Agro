@@ -53,7 +53,7 @@ class _CropsListScreenState extends ConsumerState<CropsListScreen> with SingleTi
           children: [
             CircleAvatar(
               backgroundColor: context.c.line,
-              backgroundImage: const AssetImage('assets/images/naatal_agro_logo-removebg-preview.png'),
+              backgroundImage: const AssetImage('assets/images/naatal_agro_logo-removebg-preview.webp'),
               radius: 18,
             ),
             const SizedBox(width: 12),

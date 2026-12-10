@@ -54,6 +54,10 @@ class DashboardData {
 // ------------------ NOUVEAUX MODELES ------------------
 
 class CalendarEvent {
+  final String id;
+
+  /// Date au format AAAA-MM-JJ.
+  final String day;
   final String date;
   final String monthYear;
   final String phase;
@@ -62,6 +66,8 @@ class CalendarEvent {
   final bool isCompleted;
 
   CalendarEvent({
+    this.id = '',
+    this.day = '',
     required this.date,
     required this.monthYear,
     required this.phase,
@@ -72,6 +78,8 @@ class CalendarEvent {
 
   factory CalendarEvent.fromJson(Map<String, dynamic> json) {
     return CalendarEvent(
+      id: (json['id'] ?? '').toString(),
+      day: (json['day'] ?? '').toString(),
       date: json['date'] ?? '',
       monthYear: json['month_year'] ?? '',
       phase: json['phase'] ?? '',
@@ -97,6 +105,12 @@ class FeaturedProduct {
   final String cycle;
   final String profitability;
 
+  /// Pourquoi ce produit est en vedette ce mois-ci : `harvest` (récolte) ou `sow` (semis).
+  final String reason;
+
+  /// Région de la personne, vide si on ne la connaît pas.
+  final String place;
+
   FeaturedProduct({
     required this.name,
     required this.variety,
@@ -104,6 +118,8 @@ class FeaturedProduct {
     this.price = '',
     this.cycle = '',
     this.profitability = '',
+    this.reason = '',
+    this.place = '',
   });
 
   factory FeaturedProduct.fromJson(Map<String, dynamic> json) {
@@ -114,6 +130,8 @@ class FeaturedProduct {
       price: _formatPrice(json['price']),
       cycle: (json['cycle'] ?? '').toString(),
       profitability: (json['profitability'] ?? '').toString(),
+      reason: (json['reason'] ?? '').toString(),
+      place: (json['place'] ?? '').toString(),
     );
   }
 }

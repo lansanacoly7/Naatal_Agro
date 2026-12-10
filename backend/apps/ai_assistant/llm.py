@@ -200,15 +200,18 @@ class GroqProvider(Provider):
                 {'type': 'text', 'text': request.prompt},
                 {'type': 'image_url', 'image_url': {'url': f"data:{request.image_mime};base64,{request.image_base64}"}},
             ]
+        payload = {
+            'model': unit.model,
+            'messages': [{'role': 'system', 'content': request.system}, {'role': 'user', 'content': user_content}],
+            'temperature': request.temperature,
+            'max_tokens': request.max_tokens,
+        }
+        if 'gpt-oss' in unit.model:  # modèle « à raisonnement » : la réflexion consomme aussi des jetons de sortie
+            payload.update(reasoning_effort='low', max_tokens=request.max_tokens + 600)
         data = _post(
             self.URL,
             headers={'Authorization': f"Bearer {self.credentials()[unit.credential]}", 'Content-Type': 'application/json'},
-            payload={
-                'model': unit.model,
-                'messages': [{'role': 'system', 'content': request.system}, {'role': 'user', 'content': user_content}],
-                'temperature': request.temperature,
-                'max_tokens': request.max_tokens,
-            },
+            payload=payload,
             timeout=timeout,
         )
         try:
@@ -280,7 +283,8 @@ def _note_success(unit):
 
 def _note_failure(unit, error):
     if error.kind == RATE_LIMITED:
-        _start_cooldown(unit.credential_scope, min(max(error.retry_after or 60, 5), 600))
+        # Les quotas sont comptés par modèle : seul celui-ci est mis de côté, les modèles de repli restent disponibles
+        _start_cooldown(unit.label, min(max(error.retry_after or 60, 5), 600))
     elif error.kind == AUTH:
         _start_cooldown(unit.credential_scope, AUTH_COOLDOWN_SECONDS)
     elif error.permanent:

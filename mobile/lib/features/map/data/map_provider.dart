@@ -3,6 +3,7 @@ import 'package:latlong2/latlong.dart';
 import '../../agriculture/data/agriculture_provider.dart';
 import '../../markets/data/markets_provider.dart';
 import 'models/map_marker_item.dart';
+import 'parcels.dart';
 
 /// Coordonnées géographiques de référence des principales régions et places de marché au Sénégal
 const Map<String, LatLng> senegalRegionalCoordinates = {
@@ -84,42 +85,18 @@ final mapMarkersProvider = Provider<AsyncValue<List<MapMarkerItem>>>((ref) {
     }
   }
 
-  // 2. Ajouter les cultures de l'agriculteur
+  // 2. Les champs de la personne, placés dans sa zone
   if (filter == MapFilter.all || filter == MapFilter.crops) {
-    final crops = cropsAsync.value ?? [];
-    for (var i = 0; i < crops.length; i++) {
-      final c = crops[i];
-      LatLng? pos;
-      final loc = c.location.trim();
-      if (loc.contains(',')) {
-        try {
-          final parts = loc.split(',');
-          pos = LatLng(double.parse(parts[0].trim()), double.parse(parts[1].trim()));
-        } catch (_) {}
-      }
-      if (pos == null) {
-        final locLower = loc.toLowerCase();
-        for (final entry in senegalRegionalCoordinates.entries) {
-          if (locLower.contains(entry.key)) {
-            // Décaler très légèrement si plusieurs parcelles sont dans la même zone
-            final offset = (i * 0.015);
-            pos = LatLng(entry.value.latitude + offset, entry.value.longitude + offset);
-            break;
-          }
-        }
-      }
-      // Position par défaut aux Niayes si non localisée
-      pos ??= LatLng(14.8500 + (i * 0.012), -17.1500 + (i * 0.012));
-
+    for (final parcel in ref.watch(parcelsProvider)) {
+      final c = parcel.crop;
       markers.add(
         MapMarkerItem(
           id: 'crop_${c.id}',
           title: c.name,
-          subtitle: 'Parcelle · ${c.cropType} (${c.areaSize} ha)',
-          position: pos,
+          subtitle: 'Champ de ${c.cropType}',
+          position: parcel.position,
           type: MapMarkerType.crop,
           crop: c,
-          detailText: 'Statut : ${c.status} · Localisation : ${c.location.isNotEmpty ? c.location : "Niayes"}',
         ),
       );
     }

@@ -55,9 +55,10 @@ class ApiClient {
           }
 
           // Si c'est une erreur réseau, on met en file d'attente les mutations
+          // Pas de mise en file sur « réponse trop lente » (receiveTimeout) : le serveur a reçu la demande et
+          // l'a sans doute exécutée ; la rejouer créerait un doublon.
           if (error.type == DioExceptionType.connectionTimeout || 
-              error.type == DioExceptionType.connectionError ||
-              error.type == DioExceptionType.receiveTimeout) {
+              error.type == DioExceptionType.connectionError) {
             
             final method = error.requestOptions.method.toUpperCase();
             // Les requêtes rejouées par SyncService ne doivent pas être remises en file ici

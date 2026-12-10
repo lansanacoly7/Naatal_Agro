@@ -15,6 +15,9 @@ import '../../features/profile/data/profile_provider.dart';
 import '../../shared/utils/data_refresh.dart';
 import '../../ui/ui.dart';
 import 'analysis_visual.dart';
+import 'assistant_welcome.dart';
+import 'emergency_calls.dart';
+import 'proposal_card.dart';
 import 'voice_sheet.dart';
 
 /// Assistant Naatal IA : répond d'abord avec les fiches techniques sourcées, et dit
@@ -31,6 +34,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
   final _scroll = ScrollController();
   final _picker = ImagePicker();
   Uint8List? _image;
+  bool _readNextAnswer = false;
 
   @override
   void initState() {
@@ -219,10 +223,23 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     );
   }
 
+  /// Lit à voix haute la réponse à un message dit au micro.
+  void _speakAnswerIfAsked(ChatState? prev, ChatState next) {
+    if (!_readNextAnswer || next.isLoading || next.messages.isEmpty) return;
+    if (prev == null || prev.messages.length == next.messages.length && prev.isLoading == next.isLoading) return;
+    final last = next.messages.last;
+    if (last.isUser) return;
+    _readNextAnswer = false;
+    if (!last.isError && VoiceService.canSpeak(last.language)) ref.read(voiceServiceProvider).speak(last.text);
+  }
+
   void _micSheet() {
     showNaatalSheet<void>(
       context,
-      builder: (ctx) => VoiceSheet(onSend: _send),
+      builder: (ctx) => VoiceSheet(onSend: (said) {
+        _readNextAnswer = true; // qui parle au lieu d'écrire doit aussi entendre la réponse
+        _send(said);
+      }),
     );
   }
 
@@ -231,6 +248,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     final c = context.c;
     final chat = ref.watch(chatProvider);
     ref.listen<ChatState>(chatProvider, (prev, next) {
+      _speakAnswerIfAsked(prev, next);
       final historyJustLoaded = prev != null && prev.isLoadingHistory && !next.isLoadingHistory;
       if (historyJustLoaded) {
         _toBottom(jump: true);
@@ -249,7 +267,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
             child: Column(
               children: [
                 _Header(
-                  title: chat.currentConversationTitle ?? 'Naatal IA',
+                  title: 'Naatal IA',
                   canClear: chat.messages.isNotEmpty,
                   onClear: () => ref.read(chatProvider.notifier).clearChat(),
                   onHistory: _openConversations,
@@ -259,7 +277,13 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                   child: chat.isLoadingHistory && chat.messages.isEmpty
                       ? const Center(child: CircularProgressIndicator())
                       : empty
-                          ? _Welcome(onAsk: _send, onPhoto: _photoSheet, onReport: _report)
+                          ? AssistantWelcome(
+                              name: ref.watch(profileNotifierProvider).valueOrNull?.fullName.trim().split(RegExp(r'\s+')).first ?? '',
+                              onAsk: _send,
+                              onPhoto: _photoSheet,
+                              onReport: _report,
+                              onMic: _micSheet,
+                            )
                           : ListView.builder(
                               controller: _scroll,
                               padding: EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 150 + bottomInset),
@@ -358,13 +382,9 @@ class _Header extends StatelessWidget {
                           style: T.title(color: c.ink),
                         ),
                       ),
-                      if (onRename != null) ...[
-                        const SizedBox(width: 4),
-                        Icon(Icons.edit_outlined, size: 14, color: c.ink2),
-                      ],
                     ],
                   ),
-                  Text('Conseils agricoles sourcés', style: T.caption(color: c.ink2, weight: 500)),
+                  Text('Votre conseiller agricole', style: T.body(color: c.ink2)),
                 ],
               ),
             ),
@@ -383,171 +403,6 @@ class _Header extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Welcome extends ConsumerWidget {
-  const _Welcome({required this.onAsk, required this.onPhoto, required this.onReport});
-
-  final ValueChanged<String> onAsk;
-  final VoidCallback onPhoto;
-  final VoidCallback onReport;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.c;
-    final name = ref.watch(profileNotifierProvider).valueOrNull?.fullName.trim().split(RegExp(r'\s+')).first ?? '';
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(Space.gutter, Space.l, Space.gutter, 220),
-      children: [
-        Reveal(
-          index: 0,
-          child: Container(
-            height: 140,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(Radii.l),
-              image: const DecorationImage(
-                image: AssetImage('assets/images/ui/ui_ia.jpg'),
-                fit: BoxFit.cover,
-              ),
-            ),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(Radii.l),
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Colors.transparent, Colors.black.withValues(alpha: 0.78)],
-                ),
-              ),
-              padding: const EdgeInsets.all(Space.l),
-              alignment: Alignment.bottomLeft,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(name.isEmpty ? 'Conseiller Naatal IA' : 'Bonjour, $name', style: T.title(color: Colors.white)),
-                  const SizedBox(height: 2),
-                  Text('Questions agricoles analysées avec l\'IA et l\'ISRA', style: T.caption(color: Colors.white.withValues(alpha: 0.85), weight: 600)),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: Space.l),
-        Reveal(
-          index: 1,
-          child: AppCard(
-            color: c.accent.withValues(alpha: c.isDark ? 0.14 : 0.08),
-            border: false,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.verified_rounded, color: c.accent),
-                const SizedBox(width: Space.m),
-                Expanded(
-                  child: Text(
-                    'Je réponds d\'abord avec des fiches techniques sourcées et je cite mes sources. Sans fiche sur le sujet, je vous préviens que le conseil est général.',
-                    style: T.body(color: c.ink),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SectionHeaderInline('Questions suggérées'),
-        for (final (i, q) in const [
-          ('Oignon', 'Quand semer l\'oignon dans les Niayes ?'),
-          ('Tomate', 'Quels engrais utiliser pour la tomate ?'),
-          ('Arachide', 'Comment protéger l\'arachide de la rosette ?'),
-        ].indexed)
-          Reveal(
-            index: 2 + i,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: Space.s),
-              child: AppCard(
-                onTap: () => onAsk(q.$2),
-                padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(Radii.m),
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        color: c.surfaceAlt,
-                        child: Padding(
-                          padding: EdgeInsets.zero,
-                          child: Image.asset(
-                            productImageForName(q.$1),
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Icon(Icons.eco_rounded, color: c.accent, size: 24),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: Space.m),
-                    Expanded(child: Text(q.$2, style: T.body(color: c.ink, weight: 600))),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        Reveal(
-          index: 5,
-          child: AppCard(
-            onTap: onPhoto,
-            padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(Radii.m),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    color: c.accent.withValues(alpha: 0.12),
-                    child: Icon(Icons.photo_camera_rounded, color: c.accent, size: 24),
-                  ),
-                ),
-                const SizedBox(width: Space.m),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Diagnostiquer une plante malade', style: T.body(color: c.ink, weight: 600)),
-                      Text('Prenez ou choisissez une photo', style: T.caption(color: c.ink2, weight: 500)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: Space.m),
-        Reveal(
-          index: 6,
-          child: PillButton(
-            label: 'Signaler une maladie observée',
-            icon: Icons.warning_amber_rounded,
-            variant: PillVariant.danger,
-            expand: true,
-            onPressed: onReport,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class SectionHeaderInline extends StatelessWidget {
-  const SectionHeaderInline(this.text, {super.key});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: Space.xl, bottom: Space.m),
-        child: Text(text.toUpperCase(), style: T.caption(color: context.c.ink2, weight: 700).copyWith(letterSpacing: 0.8)),
-      );
 }
 
 class _Composer extends StatelessWidget {
@@ -615,12 +470,6 @@ class _Composer extends StatelessWidget {
                   onPressed: onPhoto,
                   icon: Icon(Icons.add_photo_alternate_outlined, color: c.accent, size: 28),
                 ),
-                if (onMic != null)
-                  IconButton(
-                    tooltip: 'Entrée vocale',
-                    onPressed: onMic,
-                    icon: Icon(Icons.mic_none_rounded, color: c.accent, size: 26),
-                  ),
                 Expanded(
                   child: TextField(
                     controller: controller,
@@ -630,30 +479,36 @@ class _Composer extends StatelessWidget {
                     textCapitalization: TextCapitalization.sentences,
                     textInputAction: TextInputAction.send,
                     onSubmitted: (_) => onSend(),
-                    style: T.body(color: c.ink),
+                    style: T.body(color: c.ink).copyWith(fontSize: 18),
                     decoration: InputDecoration(
-                      hintText: 'Posez votre question…',
+                      hintText: 'Écrivez ici…',
                       counterText: '',
                       filled: false,
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
-                      hintStyle: T.body(color: c.ink2),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 18),
+                      hintStyle: T.body(color: c.ink2).copyWith(fontSize: 18),
                     ),
                   ),
                 ),
                 const SizedBox(width: 6),
-                PressScale(
-                  onTap: busy ? null : onSend,
-                  semanticLabel: 'Envoyer',
-                  child: AnimatedContainer(
-                    duration: Motion.base,
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(color: busy ? c.ink2 : c.accent, shape: BoxShape.circle),
-                    child: Icon(Icons.arrow_upward_rounded, color: c.onAccent, size: 28),
-                  ),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: controller,
+                  builder: (context, value, _) {
+                    final mic = onMic != null && value.text.trim().isEmpty && image == null;
+                    return PressScale(
+                      onTap: busy ? null : (mic ? onMic : onSend),
+                      semanticLabel: mic ? 'Parler' : 'Envoyer',
+                      child: AnimatedContainer(
+                        duration: Motion.base,
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(color: busy ? c.ink2 : c.accent, shape: BoxShape.circle),
+                        child: Icon(mic ? Icons.mic_rounded : Icons.arrow_upward_rounded, color: c.onAccent, size: 32),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -726,8 +581,10 @@ class _Bubble extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
     final user = message.isUser;
-    final maxWidth = MediaQuery.sizeOf(context).width * 0.84;
-    final suggestions = onSuggestion == null ? const <String>[] : message.suggestions;
+    final maxWidth = MediaQuery.sizeOf(context).width * ((message.actionData?.isPending ?? false) ? 0.94 : 0.88);
+    final pending = message.actionData?.isPending ?? false;
+    // Sous une proposition, les boutons OUI / NON suffisent : pas de texte ni de pastilles en double
+    final suggestions = onSuggestion == null || pending ? const <String>[] : message.suggestions;
 
     final Color bg = user ? c.accent : (message.isError ? c.clay.withValues(alpha: c.isDark ? 0.18 : 0.1) : c.surface);
     final Color fg = user ? c.onAccent : c.ink;
@@ -759,19 +616,19 @@ class _Bubble extends ConsumerWidget {
                       padding: const EdgeInsets.only(bottom: Space.s),
                       child: ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.memory(message.imageBytes!, width: 180, fit: BoxFit.cover)),
                     ),
-                  if (!user && !message.isError)
+                  if (!user && !message.isError && !pending)
                     Padding(
                       padding: const EdgeInsets.only(bottom: Space.s),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _Origin(verified: message.isVerified),
+                          Flexible(child: _Origin(verified: message.isVerified)),
                           if (message.text.isNotEmpty)
-                            IconButton(
-                              icon: Icon(Icons.volume_up_rounded, size: 20, color: c.accent),
-                              tooltip: 'Écouter la réponse vocale',
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                            PillButton(
+                              label: 'Écouter',
+                              icon: Icons.volume_up_rounded,
+                              variant: PillVariant.secondary,
+                              compact: true,
                               onPressed: () {
                                 final voice = ref.read(voiceServiceProvider);
                                 if (!VoiceService.canSpeak(message.language)) {
@@ -790,11 +647,12 @@ class _Bubble extends ConsumerWidget {
                         ],
                       ),
                     ),
-                  if (message.text.isNotEmpty)
+                  if (message.actionData?.isDanger ?? false) EmergencyCalls(text: message.text),
+                  if (message.text.isNotEmpty && !pending && !AnalysisVisualCard.isBalance(message.actionData?.visual))
                     user || message.isError
-                        ? Text(message.text, style: T.body(color: message.isError ? c.clay : fg, weight: 500))
+                        ? Text(message.text, style: T.body(color: message.isError ? c.clay : fg, weight: 500).copyWith(fontSize: 18))
                         : _Answer(text: message.text),
-                  if (message.sources.isNotEmpty) ...[
+                  if (message.sources.isNotEmpty && !pending) ...[
                     const SizedBox(height: Space.m),
                     Wrap(
                       spacing: Space.s,
@@ -813,7 +671,7 @@ class _Bubble extends ConsumerWidget {
                                   const SizedBox(width: 5),
                                   Flexible(
                                     child: Text(
-                                      '${s.number ?? ''} ${s.publisher.isNotEmpty ? s.publisher : s.title}'.trim(),
+                                      s.publisher.isNotEmpty ? s.publisher : s.title,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: T.caption(color: c.accent, weight: 700),
@@ -853,12 +711,13 @@ class _Bubble extends ConsumerWidget {
                     PressScale(
                       onTap: () => onSuggestion!(s),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: 11),
+                        padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: 14),
                         decoration: BoxDecoration(
+                          color: c.surface,
                           borderRadius: BorderRadius.circular(Radii.pill),
-                          border: Border.all(color: c.accent, width: 1.5),
+                          border: Border.all(color: c.accent, width: 1.8),
                         ),
-                        child: Text(s, style: T.caption(color: c.accent, weight: 700)),
+                        child: Text(s, style: T.body(color: c.accent, weight: 700).copyWith(fontSize: 16)),
                       ),
                     ),
                 ],
@@ -881,82 +740,14 @@ class _ActionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     if (action.isPending) {
-      return Container(
-        margin: const EdgeInsets.only(top: Space.m),
-        padding: const EdgeInsets.all(Space.m),
-        decoration: BoxDecoration(
-          color: c.accent.withValues(alpha: c.isDark ? 0.15 : 0.08),
-          borderRadius: BorderRadius.circular(Radii.m),
-          border: Border.all(color: c.accent.withValues(alpha: 0.3)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.pending_actions_rounded, color: c.accent, size: 20),
-                const SizedBox(width: Space.s),
-                Expanded(
-                  child: Text(
-                    'Confirmation requise',
-                    style: T.caption(color: c.accent, weight: 700),
-                  ),
-                ),
-              ],
-            ),
-            if (action.summary != null && action.summary!.isNotEmpty) ...[
-              const SizedBox(height: Space.xs),
-              Text(
-                action.summary!,
-                style: T.body(color: c.ink, weight: 600),
-              ),
-            ],
-            for (final warning in action.warnings) ...[
-              const SizedBox(height: Space.s),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.warning_amber_rounded, color: c.clay, size: 18),
-                  const SizedBox(width: Space.s),
-                  Expanded(child: Text(warning, style: T.caption(color: c.clay, weight: 600))),
-                ],
-              ),
-            ],
-            const SizedBox(height: Space.m),
-            Row(
-              children: [
-                if (onConfirm != null)
-                  Expanded(
-                    child: PillButton(
-                      label: 'Confirmer',
-                      icon: Icons.check_circle_outline_rounded,
-                      compact: true,
-                      onPressed: onConfirm,
-                    ),
-                  ),
-                if (onConfirm != null && onCancel != null) const SizedBox(width: Space.s),
-                if (onCancel != null)
-                  Expanded(
-                    child: PillButton(
-                      label: 'Annuler',
-                      icon: Icons.close_rounded,
-                      variant: PillVariant.secondary,
-                      compact: true,
-                      onPressed: onCancel,
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      );
+      return ProposalCard(action: action, onConfirm: onConfirm, onCancel: onCancel);
     }
 
     // Proposition déjà traitée : simple rappel de son issue (le résultat détaillé est dans le message suivant)
     if (action.isProposal) {
-      if (action.isExecuted) return _StatusLine(icon: Icons.check_circle_rounded, label: 'Opération confirmée', color: c.accent);
-      if (action.isFailed) return _StatusLine(icon: Icons.error_outline_rounded, label: 'Opération non enregistrée', color: c.clay);
-      if (action.isCancelled) return _StatusLine(icon: Icons.close_rounded, label: 'Opération annulée', color: c.ink2);
+      if (action.isExecuted) return _StatusLine(icon: Icons.check_circle_rounded, label: 'Enregistré', color: c.accent);
+      if (action.isFailed) return _StatusLine(icon: Icons.error_outline_rounded, label: 'Pas enregistré', color: c.clay);
+      if (action.isCancelled) return _StatusLine(icon: Icons.close_rounded, label: 'Annulé', color: c.ink2);
       if (action.isExpired) return _StatusLine(icon: Icons.timer_off_outlined, label: 'Proposition expirée', color: c.ink2);
       if (action.isSuperseded) {
         return _StatusLine(icon: Icons.swap_horiz_rounded, label: 'Remplacée par une demande plus récente', color: c.ink2);
@@ -968,7 +759,7 @@ class _ActionCard extends StatelessWidget {
     if (action.isExecuted) {
       return _StatusLine(
         icon: Icons.check_circle_rounded,
-        label: 'Opération certifiée en base de données',
+        label: 'C\'est enregistré',
         color: c.accent,
         filled: true,
       );
@@ -998,9 +789,9 @@ class _StatusLine extends StatelessWidget {
     final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, color: color, size: 18),
+        Icon(icon, color: color, size: 26),
         const SizedBox(width: Space.s),
-        Flexible(child: Text(label, style: T.caption(color: color, weight: 700))),
+        Flexible(child: Text(label, style: T.body(color: color, weight: 700).copyWith(fontSize: 17))),
       ],
     );
     if (!filled) {
@@ -1114,7 +905,7 @@ class _Answer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final style = T.body(color: c.ink).copyWith(height: 1.45);
+    final style = T.body(color: c.ink).copyWith(height: 1.45, fontSize: 18);
     final children = <Widget>[];
     for (final raw in _clean.split('\n')) {
       final line = raw.trim();
@@ -1130,7 +921,7 @@ class _Answer extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.only(top: 9, right: 10),
+                padding: const EdgeInsets.only(top: 11, right: 10),
                 child: Container(width: 6, height: 6, decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle)),
               ),
               Expanded(child: SelectableText.rich(TextSpan(style: style, children: _inline(line.substring(bullet.end))))),

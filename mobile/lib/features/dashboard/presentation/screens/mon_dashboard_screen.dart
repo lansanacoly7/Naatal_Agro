@@ -10,12 +10,11 @@ import '../../../markets/data/markets_provider.dart';
 import '../../../markets/data/models/product.dart';
 import '../../data/dashboard_provider.dart';
 import '../../data/models/dashboard_data.dart';
+import '../widgets/farm_overview.dart';
 import '../widgets/my_dashboard_logic.dart';
 
-/// Vue d'ensemble de l'exploitation agricole :
-/// 1. Trésorerie & Solde (finances réelles)
-/// 2. Stock valorisé (avec photos studio réelles)
-/// 3. Opportunités du marché
+/// Vue d'ensemble de l'exploitation, faite pour être comprise sans lire : l'argent, le magasin en photos,
+/// les prix du marché.
 class MonDashboardScreen extends ConsumerWidget {
   const MonDashboardScreen({
     super.key,
@@ -39,28 +38,14 @@ class MonDashboardScreen extends ConsumerWidget {
         const <MarketPrice>[];
     final allProducts = ref.watch(allProductsProvider).valueOrNull ?? const <Product>[];
 
-    final revenue = (finances?.totalRevenue ?? 0).toDouble();
-    final expenses = (finances?.totalExpenses ?? 0).toDouble();
-    final balance = (finances?.balance ?? 0).toDouble();
-    final hasFinances = finances != null && (revenue > 0 || expenses > 0);
-
     final lines = [
       for (final s in effectiveStock)
         DashboardStockLine(s, findPriceForStock(s.name, effectivePrices, allProducts: allProducts)),
     ];
-
-    final eval = DashboardEvaluation(
-      lines: lines,
-      prices: effectivePrices,
-      revenue: revenue,
-      expenses: expenses,
-      balance: balance,
-      hasFinances: hasFinances,
-    );
+    final stockWorth = lines.fold<double>(0, (total, l) => total + (StockPhotoTile.worthOf(l) ?? 0));
 
     return LargeTitleScaffold(
       title: 'Mon exploitation',
-      eyebrow: 'Vue de décision',
       reserveNav: false,
       onRefresh: () async {
         ref.invalidate(financialSummaryProvider);
@@ -69,262 +54,67 @@ class MonDashboardScreen extends ConsumerWidget {
       },
       slivers: [
         SliverToBoxAdapter(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // ──────────────────── 1. Trésorerie ────────────────────
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
-                child: AppCard(
-                  color: c.surface,
-                  padding: const EdgeInsets.all(Space.xl),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: (balance >= 0 ? c.accent : c.clay).withValues(alpha: c.isDark ? 0.25 : 0.1),
-                                  borderRadius: BorderRadius.circular(Radii.m),
-                                ),
-                                child: Icon(
-                                  Icons.account_balance_wallet_rounded,
-                                  color: balance >= 0 ? c.accent : c.clay,
-                                  size: 18,
-                                ),
-                              ),
-                              const SizedBox(width: Space.s),
-                              Text('Trésorerie nette', style: T.body(color: c.ink, weight: 700).copyWith(fontSize: 18)),
-                            ],
-                          ),
-                          InkWell(
-                            onTap: () => context.push('/finances'),
-                            child: Row(
-                              children: [
-                                Text('Détails', style: T.body(color: c.accent, weight: 700)),
-                                Icon(Icons.arrow_forward_ios_rounded, size: 12, color: c.accent),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: Space.m),
-                      Text(
-                        hasFinances ? '${balance >= 0 ? '+' : ''}${formatFcfa(balance)} F' : '0 F',
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w900,
-                          color: balance >= 0 ? c.ink : c.clay,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: Space.m),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(Space.m),
-                              decoration: BoxDecoration(
-                                color: c.surfaceAlt,
-                                borderRadius: BorderRadius.circular(Radii.m),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Recettes', style: T.caption(color: c.ink2, weight: 600)),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '+${formatFcfa(revenue)} F',
-                                    style: T.body(color: c.accent, weight: 800),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: Space.m),
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(Space.m),
-                              decoration: BoxDecoration(
-                                color: c.surfaceAlt,
-                                borderRadius: BorderRadius.circular(Radii.m),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Dépenses', style: T.caption(color: c.ink2, weight: 600)),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '−${formatFcfa(expenses)} F',
-                                    style: T.body(color: c.clay, weight: 800),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: Space.l),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: PillButton(
-                              label: 'Vendre',
-                              icon: Icons.sell_rounded,
-                              compact: true,
-                              expand: true,
-                              onPressed: () => context.push('/sell'),
-                            ),
-                          ),
-                          const SizedBox(width: Space.m),
-                          Expanded(
-                            child: PillButton(
-                              label: 'Noter dépense',
-                              icon: Icons.receipt_long_rounded,
-                              variant: PillVariant.secondary,
-                              compact: true,
-                              expand: true,
-                              onPressed: () => context.push('/finances', extra: {'add': 'expense'}),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                MoneyCard(
+                  revenue: finances?.totalRevenue ?? 0,
+                  expenses: finances?.totalExpenses ?? 0,
+                  balance: finances?.balance ?? 0,
                 ),
-              ),
 
-              // ──────────────────── 2. Stock valorisé ────────────────────
-              const SectionHeader('Stock valorisé'),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
-                child: AppCard(
-                  color: c.surface,
-                  padding: const EdgeInsets.all(Space.xl),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: c.accent.withValues(alpha: c.isDark ? 0.25 : 0.1),
-                                  borderRadius: BorderRadius.circular(Radii.m),
-                                ),
-                                child: Icon(Icons.inventory_2_rounded, color: c.accent, size: 18),
-                              ),
-                              const SizedBox(width: Space.s),
-                              Text('Valeur indicative', style: T.body(color: c.ink, weight: 700).copyWith(fontSize: 18)),
-                            ],
-                          ),
-                          InkWell(
-                            onTap: () => context.push('/stock'),
-                            child: Row(
-                              children: [
-                                Text('Tout voir', style: T.body(color: c.accent, weight: 700)),
-                                Icon(Icons.arrow_forward_ios_rounded, size: 12, color: c.accent),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: Space.m),
-                      Text(
-                        eval.totalStockValue > 0
-                            ? '${formatFcfa(eval.totalStockValue)} F'
-                            : (effectiveStock.isEmpty ? '0 F' : '${formatFcfa(lines.fold<double>(0.0, (acc, l) => acc + (l.value ?? (l.kg * 500.0))))} F'),
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w900,
-                          color: c.ink,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: Space.m),
-                      if (effectiveStock.isEmpty)
-                        Text(
-                          'Votre stock est vide. Enregistrez une pesée de récolte pour le valoriser.',
-                          style: T.caption(color: c.ink2),
-                        )
-                      else ...[
-                        Text(
-                          '${effectiveStock.length} produit${effectiveStock.length > 1 ? 's' : ''} en réserve',
-                          style: T.caption(color: c.ink2, weight: 600),
-                        ),
-                        const SizedBox(height: Space.m),
-                        for (final line in lines.take(4)) ...[
-                          _StockProductRow(line: line),
-                          const SizedBox(height: Space.s),
-                        ],
-                      ],
-                    ],
+                const _Title(icon: Icons.inventory_2_rounded, text: 'Mon magasin'),
+                if (lines.isEmpty)
+                  Text('Votre stock est vide.', style: TextStyle(color: c.ink2, fontSize: 17))
+                else ...[
+                  if (stockWorth > 0) ...[
+                    Text(
+                      'Il vaut environ ${formatFcfa(stockWorth)} F',
+                      style: TextStyle(color: c.ink, fontSize: 20, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 0.95,
+                    children: [for (final line in lines) StockPhotoTile(line: line)],
                   ),
+                ],
+                const SizedBox(height: 12),
+                PillButton(
+                  label: 'Gérer mon stock',
+                  icon: Icons.warehouse_rounded,
+                  variant: PillVariant.secondary,
+                  expand: true,
+                  onPressed: () => context.push('/stock'),
                 ),
-              ),
 
-              // ──────────────────── 3. Opportunités du marché ────────────────────
-              const SectionHeader('Opportunités du marché'),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
-                child: AppCard(
-                  color: c.surface,
-                  padding: const EdgeInsets.all(Space.xl),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: c.slate.withValues(alpha: c.isDark ? 0.25 : 0.1),
-                              borderRadius: BorderRadius.circular(Radii.m),
-                            ),
-                            child: Icon(Icons.trending_up_rounded, color: c.slate, size: 18),
-                          ),
-                          const SizedBox(width: Space.s),
-                          Text('Cours rémunérateurs', style: T.body(color: c.ink, weight: 700).copyWith(fontSize: 18)),
-                        ],
-                      ),
-                      const SizedBox(height: Space.m),
-                      if (effectivePrices.isEmpty)
-                        Text(
-                          'Les cours de marché se chargent lors de la connexion réseau.',
-                          style: T.caption(color: c.ink2),
-                        )
-                      else ...[
-                        for (final p in effectivePrices.take(3)) ...[
-                          _MarketOpportunityRow(price: p),
-                          const SizedBox(height: Space.s),
-                        ],
-                      ],
-                      const SizedBox(height: Space.m),
-                      PillButton(
-                        label: 'Consulter tous les marchés',
-                        icon: Icons.storefront_rounded,
-                        variant: PillVariant.secondary,
-                        expand: true,
-                        onPressed: () => context.go('/markets'),
-                      ),
-                    ],
-                  ),
+                const _Title(icon: Icons.storefront_rounded, text: 'Prix au marché'),
+                if (effectivePrices.isEmpty)
+                  Text('Pas encore de prix pour vos cultures.', style: TextStyle(color: c.ink2, fontSize: 17))
+                else
+                  for (final p in effectivePrices.take(4)) ...[
+                    _PriceRow(price: p),
+                    const SizedBox(height: 10),
+                  ],
+                const SizedBox(height: 4),
+                PillButton(
+                  label: 'Tous les marchés',
+                  icon: Icons.map_rounded,
+                  variant: PillVariant.secondary,
+                  expand: true,
+                  onPressed: () => context.go('/markets'),
                 ),
-              ),
-
-              const SizedBox(height: Space.xxl),
-            ],
+                const SizedBox(height: Space.xxl),
+              ],
+            ),
           ),
         ),
       ],
@@ -332,119 +122,75 @@ class MonDashboardScreen extends ConsumerWidget {
   }
 }
 
-class _StockProductRow extends StatelessWidget {
-  const _StockProductRow({required this.line});
+class _Title extends StatelessWidget {
+  const _Title({required this.icon, required this.text});
 
-  final DashboardStockLine line;
+  final IconData icon;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
-    final item = line.item;
-    final img = productImageForName(item.name);
-
-    return Container(
-      padding: const EdgeInsets.all(Space.m),
-      decoration: BoxDecoration(
-        color: c.surfaceAlt,
-        borderRadius: BorderRadius.circular(Radii.m),
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(top: 28, bottom: 12),
       child: Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(Radii.s),
-            child: SizedBox(
-              width: 38,
-              height: 38,
-              child: Image.asset(
-                img,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Icon(Icons.eco_rounded, size: 22, color: c.accent),
-              ),
-            ),
-          ),
-          const SizedBox(width: Space.m),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(item.name, style: T.caption(color: c.ink, weight: 800)),
-                Text(
-                  '${formatQty(item.quantity)} ${item.unit}',
-                  style: T.caption(color: c.ink2, weight: 600),
-                ),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '${formatFcfa(line.value ?? (line.kg * 500.0))} F',
-                style: T.caption(color: c.ink, weight: 800),
-              ),
-              Text(
-                line.price != null
-                    ? '${line.price!.price.round()} F/kg'
-                    : '500 F/kg (estimé)',
-                style: T.caption(color: c.ink2),
-              ),
-            ],
-          ),
+          Icon(icon, size: 28, color: context.c.accent),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: context.c.ink))),
         ],
       ),
     );
   }
 }
 
-class _MarketOpportunityRow extends StatelessWidget {
-  const _MarketOpportunityRow({required this.price});
+/// Un prix : la photo, le nom, le prix du kilo et, quand on la connaît, une flèche qui monte ou descend.
+class _PriceRow extends StatelessWidget {
+  const _PriceRow({required this.price});
 
   final MarketPrice price;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final img = productImageForName(price.productName);
+    final change = price.changePercent;
+    final up = (change ?? 0) > 1;
+    final down = (change ?? 0) < -1;
 
-    return Container(
-      padding: const EdgeInsets.all(Space.m),
-      decoration: BoxDecoration(
-        color: c.surfaceAlt,
-        borderRadius: BorderRadius.circular(Radii.m),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(Radii.s),
-            child: SizedBox(
-              width: 36,
-              height: 36,
-              child: Image.asset(
-                img,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Icon(Icons.store_rounded, size: 20, color: c.slate),
+    return PressScale(
+      onTap: () => context.push('/price-analysis', extra: {'product': price.productName, 'price': price.price, 'stock': 0.0}),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(22), border: Border.all(color: c.line)),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: SizedBox(width: 64, height: 64, child: ProductPhoto(names: [price.productName])),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    price.productName,
+                    style: TextStyle(color: c.ink, fontSize: 17, fontWeight: FontWeight.w700),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text('${formatFcfa(price.price)} F le kilo', style: TextStyle(color: c.ink, fontSize: 20, fontWeight: FontWeight.w900)),
+                ],
               ),
             ),
-          ),
-          const SizedBox(width: Space.m),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(price.productName, style: T.caption(color: c.ink, weight: 800)),
-                Text(
-                  price.marketName.isNotEmpty ? price.marketName : 'Marché de référence',
-                  style: T.caption(color: c.ink2, weight: 500),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            '${price.price.round()} F/kg',
-            style: T.caption(color: c.accent, weight: 800),
-          ),
-        ],
+            if (change != null)
+              Icon(
+                up ? Icons.trending_up_rounded : (down ? Icons.trending_down_rounded : Icons.trending_flat_rounded),
+                size: 36,
+                color: up ? c.accent : (down ? c.clay : c.ink2),
+                semanticLabel: up ? 'En hausse' : (down ? 'En baisse' : 'Stable'),
+              ),
+          ],
+        ),
       ),
     );
   }

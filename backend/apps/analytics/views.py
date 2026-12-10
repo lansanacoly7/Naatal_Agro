@@ -2,12 +2,13 @@ from datetime import timedelta
 from rest_framework import views, permissions
 from rest_framework.response import Response
 from apps.agriculture.models import Crop, Activity
-from apps.markets.models import Price, Product
+from apps.markets.models import Price
 from apps.weather.models import WeatherData
 from apps.inventory.models import StockItem
 from apps.notifications.models import Notification
 from django.db.models import Max, Q, Sum
 from django.utils import timezone
+from .featured import featured_products
 
 def _user_product_names(user):
     """Noms (en minuscules) des produits que l'utilisateur cultive, stocke ou suit."""
@@ -36,20 +37,24 @@ def _prices_for_user_products(user, limit=12):
     for name in names:
         name_filter |= Q(product_name__icontains=name)
 
-    latest_by_product = {
-        row['product_name']: row['d']
-        for row in Price.objects.filter(name_filter).values('product_name').annotate(d=Max('date'))
-    }
+    def latest_dates(queryset):
+        return {row['product_name']: row['d'] for row in queryset.values('product_name').annotate(d=Max('date'))}
+
+    # Les vrais relevés passent avant les estimations, même plus récentes
+    real = latest_dates(Price.objects.filter(name_filter).exclude(source='generated'))
+    latest_by_product = {**latest_dates(Price.objects.filter(name_filter, source='generated')), **real}
     if not latest_by_product:
         return []
 
-    oldest_needed = min(latest_by_product.values()) - timedelta(days=21)
+    oldest_needed = min(latest_by_product.values()) - timedelta(days=70)  # les relevés officiels sont mensuels
     rows = Price.objects.filter(
         name_filter, product_name__in=list(latest_by_product), date__gte=oldest_needed,
-    ).values_list('product_name', 'market_id', 'price', 'date')
+    ).values_list('product_name', 'market_id', 'price', 'date', 'source')
 
     grouped = {}
-    for product_name, market_id, price, day in rows:
+    for product_name, market_id, price, day, source in rows:
+        if product_name in real and source == 'generated':
+            continue
         grouped.setdefault(product_name, {}).setdefault(day, []).append((market_id, float(price)))
 
     results = []
@@ -62,7 +67,7 @@ def _prices_for_user_products(user, limit=12):
         average = sum(prices) / len(prices)
         older_days = [d for d in grouped[product_name] if d <= latest - timedelta(days=7)]
         change = None
-        if older_days:
+        if older_days and product_name in real:  # une évolution entre deux estimations ne veut rien dire
             older_prices = [p for _, p in grouped[product_name][max(older_days)]]
             older_average = sum(older_prices) / len(older_prices)
             if older_average:
@@ -76,6 +81,7 @@ def _prices_for_user_products(user, limit=12):
             'markets_count': markets_count,
             'date': latest.isoformat(),
             'change_percent': change,
+            'estimated': product_name not in real,
             'trend': 'up' if (change or 0) > 1 else 'down' if (change or 0) < -1 else 'stable',
             'market__name': f"{markets_count} marché{'s' if markets_count > 1 else ''}",
         })
@@ -120,32 +126,23 @@ class DashboardView(views.APIView):
 
         # 5. Calendrier des activités agricoles à venir
         today = timezone.now().date()
-        upcoming_activities = Activity.objects.filter(crop__user=user, date__gte=today).select_related('crop').order_by('date')[:5]
+        # À faire à partir d'aujourd'hui ; ce qui a été coché aujourd'hui reste affiché, comme « fait »
+        upcoming_activities = Activity.objects.filter(
+            Q(done_at__isnull=True, date__gte=today) | Q(done_at__date=today, date__gte=today), crop__user=user,
+        ).select_related('crop').order_by('date', 'created_at')[:5]
         calendar_events = []
         for act in upcoming_activities:
             calendar_events.append({
+                'id': str(act.id),
+                'day': act.date.isoformat(),
+                'is_completed': act.done_at is not None,
                 'title': act.activity_type,
                 'description': act.description,
                 'date': act.date.strftime("%d\n%b").upper(),
                 'phase': act.crop.name
             })
 
-        # 6. Produits tendance en temps réel issus du modèle Product
-        trending_products = Product.objects.filter(is_trending=True)[:5]
-        if not trending_products.exists():
-            trending_products = Product.objects.all()[:5]
-
-        featured_products = [
-            {
-                'id': str(p.id),
-                'name': p.name,
-                'category': p.category,
-                'price': float(p.current_price),
-                'trend_percentage': float(p.trend_percentage),
-                'imageAsset': p.image_asset,
-            }
-            for p in trending_products
-        ]
+        # 6. Produits en vedette : ce qu'on récolte ou sème ce mois-ci dans la zone de la personne
 
         # 7. Alertes réelles non lues de l'utilisateur
         unread_notifications = Notification.objects.filter(user=user, is_read=False).order_by('-created_at')[:5]
@@ -169,5 +166,5 @@ class DashboardView(views.APIView):
             'alerts': alerts_list,
             'stockItems': list(stocks),
             'calendarEvents': calendar_events,
-            'featuredProducts': featured_products
+            'featuredProducts': featured_products(user)
         })

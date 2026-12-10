@@ -81,7 +81,7 @@ void main() {
 
   final products = [
     Product(id: 'p1', name: 'Oignon', category: 'legume', currentPrice: 450, trendPercentage: 3.5, imageAsset: 'assets/images/products/oignon.jpg', isTrending: true),
-    Product(id: 'p2', name: 'Arachide', category: 'legumineuse', currentPrice: 750, trendPercentage: -1.2, imageAsset: 'assets/images/products/arachide.jpg', isTrending: false),
+    Product(id: 'p2', name: 'Arachide', category: 'legumineuse', currentPrice: 750, trendPercentage: -1.2, imageAsset: 'assets/images/products/arachide.webp', isTrending: false),
     Product(id: 'p3', name: 'Tomate', category: 'legume', currentPrice: 600, trendPercentage: 5.0, imageAsset: 'assets/images/products/tomate.jpg', isTrending: true),
   ];
 

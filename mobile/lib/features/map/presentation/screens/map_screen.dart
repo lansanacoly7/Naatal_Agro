@@ -17,6 +17,8 @@ import '../../../markets/data/models/market.dart';
 import '../../../profile/data/profile_provider.dart';
 import '../../data/map_provider.dart';
 import '../../data/models/map_marker_item.dart';
+import '../../data/parcels.dart';
+import '../widgets/parcel_widgets.dart';
 
 /// Écran Cartographique Interactif Naatal Agro
 /// Visualisation géolocalisée des marchés agricoles et des parcelles de l'exploitant au Sénégal.
@@ -190,8 +192,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                         for (final item in filtered)
                           Marker(
                             point: item.position,
-                            width: 56,
-                            height: MapPin.heightFor(44) * 1.2,
+                            width: item.isCrop ? ParcelPin.markerWidth : 56,
+                            height: item.isCrop ? ParcelPin.markerHeight : MapPin.heightFor(44) * 1.2,
                             alignment: Alignment.topCenter,
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
@@ -199,15 +201,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                                 setState(() => _selectedItem = item);
                                 _mapController.move(item.position, 12.0);
                               },
-                              child: Align(
-                                alignment: Alignment.bottomCenter,
-                                child: MapPin(
-                                  color: item.isMarket ? const Color(0xFF1B5E20) : const Color(0xFFE65100),
-                                  size: 44,
-                                  selected: _selectedItem?.id == item.id,
-                                  child: Icon(item.isMarket ? Icons.storefront_rounded : Icons.grass_rounded, color: Colors.white, size: 22),
-                                ),
-                              ),
+                              child: item.isCrop
+                                  ? ParcelPin(crop: item.crop!, selected: _selectedItem?.id == item.id)
+                                  : Align(
+                                      alignment: Alignment.bottomCenter,
+                                      child: MapPin(
+                                        color: const Color(0xFF1B5E20),
+                                        size: 44,
+                                        selected: _selectedItem?.id == item.id,
+                                        child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 22),
+                                      ),
+                                    ),
                             ),
                           ),
                         // Avatar de la personne, au-dessus des balises
@@ -329,11 +333,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               left: Space.m,
               right: Space.m,
               bottom: Space.l,
-              child: _buildItemCard(context, _selectedItem!),
+              child: _selectedItem!.isCrop ? _parcelCard(_selectedItem!) : _buildItemCard(context, _selectedItem!),
             ),
         ],
       ),
     );
+  }
+
+  Widget _parcelCard(MapMarkerItem item) {
+    for (final parcel in ref.watch(parcelsProvider)) {
+      if (parcel.crop.id != item.crop?.id) continue;
+      return ParcelCard(
+        key: ValueKey(parcel.crop.id),
+        parcel: parcel,
+        onClose: () => setState(() => _selectedItem = null),
+      );
+    }
+    return const SizedBox.shrink();
   }
 
   Widget _buildFilterChip(String label, MapFilter filter, MapFilter activeFilter, {IconData? icon}) {

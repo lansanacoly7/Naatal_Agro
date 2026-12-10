@@ -189,7 +189,7 @@ class _WeatherShell extends StatelessWidget {
           children: [
             Positioned.fill(
               child: Image.asset(
-                'assets/images/ui/ui_meteo.jpg',
+                'assets/images/ui/ui_meteo.webp',
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF0369A1)),
               ),

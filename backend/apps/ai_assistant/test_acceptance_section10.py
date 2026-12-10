@@ -74,7 +74,7 @@ class C02_ComplexAnalysisCanBeDeepened(AssistantPhase2Base):
         Transaction.objects.create(user=self.user, transaction_type='expense', amount=50000, description='Engrais',
                                    category='engrais', date=TODAY)
         Transaction.objects.create(user=self.user, transaction_type='expense', amount=10000, description='Carburant',
-                                   category='carburant', date=TODAY - datetime.timedelta(days=40))
+                                   category='carburant', date=(TODAY.replace(day=1) - datetime.timedelta(days=1)).replace(day=1))
         response = self.ask("Pourquoi mes dépenses augmentent ?")
         self.assertIn("Ce qui explique la hausse", response.data['response'])
         self.assertIn("Engrais", response.data['response'])

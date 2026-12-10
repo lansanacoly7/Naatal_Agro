@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/dashboard/data/dashboard_provider.dart';
 import '../../features/dashboard/presentation/widgets/my_dashboard_logic.dart';
 import '../../features/inventory/data/inventory_provider.dart';
 import '../../features/inventory/data/models/stock_item.dart';
@@ -48,7 +49,7 @@ class StockScreen extends ConsumerWidget {
             data: (items) {
               if (items.isEmpty) {
                 return const EmptyState(
-                  imageAsset: 'assets/images/ui/ui_stock.jpg',
+                  imageAsset: 'assets/images/ui/ui_stock.webp',
                   icon: Icons.inventory_2_rounded,
                   title: 'Votre stock est vide',
                   message: 'Une récolte enregistrée ajoute automatiquement son stock. Vous pouvez aussi ajouter un produit à la main.',
@@ -94,7 +95,7 @@ class _StockRow extends ConsumerWidget {
     final c = context.c;
     final img = productImageForName(item.name);
     final allProducts = ref.watch(allProductsProvider).valueOrNull ?? const <Product>[];
-    final price = findPriceForStock(item.name, const [], allProducts: allProducts);
+    final price = findPriceForStock(item.name, ref.watch(dashboardDataProvider).valueOrNull?.markets ?? const [], allProducts: allProducts);
     final kg = stockItemToKg(item);
     final val = (price != null && price.price > 0) ? kg * price.price : null;
 
@@ -151,7 +152,7 @@ class _StockActions extends ConsumerWidget {
     final c = context.c;
     final img = productImageForName(item.name);
     final allProducts = ref.watch(allProductsProvider).valueOrNull ?? const <Product>[];
-    final price = findPriceForStock(item.name, const [], allProducts: allProducts);
+    final price = findPriceForStock(item.name, ref.watch(dashboardDataProvider).valueOrNull?.markets ?? const [], allProducts: allProducts);
     final kg = stockItemToKg(item);
     final val = (price != null && price.price > 0) ? kg * price.price : null;
 
