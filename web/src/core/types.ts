@@ -6,6 +6,8 @@ export interface User {
   last_name: string;
   full_name: string;
   role: 'farmer' | 'admin';
+  /** Calculé par le serveur (is_staff ou rôle admin) ; chaque route d'administration le revérifie. */
+  is_platform_admin?: boolean;
   location: string | null;
   date_of_birth: string | null;
   date_joined: string;

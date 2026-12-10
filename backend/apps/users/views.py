@@ -193,6 +193,8 @@ class UpdateFCMTokenView(views.APIView):
 class UserProfileSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(required=False, allow_blank=True)
     crops_count = serializers.SerializerMethodField()
+    # Champ ajouté (lecture seule) : l'accès réel reste vérifié par chaque route d'administration
+    is_platform_admin = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -211,15 +213,20 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'main_crops',
             'date_joined',
             'crops_count',
+            'is_platform_admin',
         )
         # Le téléphone est l'identifiant de connexion : il ne se modifie pas par le profil
-        read_only_fields = ('id', 'username', 'phone', 'role', 'date_joined', 'crops_count')
+        read_only_fields = ('id', 'username', 'phone', 'role', 'date_joined', 'crops_count', 'is_platform_admin')
 
     def to_representation(self, instance):
         ret = super().to_representation(instance)
         name = f"{instance.first_name} {instance.last_name}".strip()
         ret['full_name'] = name if name else instance.first_name or instance.username
         return ret
+
+    def get_is_platform_admin(self, obj):
+        from apps.administration.permissions import is_platform_admin
+        return is_platform_admin(obj)
 
     def get_crops_count(self, obj):
         if hasattr(obj, 'crops'):

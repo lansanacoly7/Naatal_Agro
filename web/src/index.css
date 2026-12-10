@@ -591,3 +591,35 @@ img.avatar { border-radius: 50%; flex-shrink: 0; }
 .plot-cluster { display: grid; place-items: center; border-radius: 50%; background: var(--series-revenue); border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(46, 125, 50, 0.25), 0 2px 8px rgba(0, 0, 0, 0.35); color: #fff; font-weight: 700; font-size: 16px; cursor: pointer; }
 .plot-cluster-loss { border-color: var(--series-loss); }
 .plot-cluster-selected { box-shadow: 0 0 0 6px rgba(232, 135, 30, 0.75), 0 2px 8px rgba(0, 0, 0, 0.35); }
+
+/* ---------- Administration ---------- */
+.tiles.tiles-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1360px) { .tiles.tiles-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 680px) { .tiles.tiles-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.count-dot { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.72rem; font-weight: 800; }
+.share { display: grid; gap: 4px; }
+.is-refreshing { opacity: 0.6; transition: opacity 0.2s; }
+.proposal { padding: 20px; display: grid; gap: 14px; }
+.proposal > header { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.proposal h2 { font-size: 1.02rem; }
+.proposal-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 900px) { .proposal-compare { grid-template-columns: 1fr; } }
+.proposal-compare > div { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); display: grid; gap: 6px; align-content: start; }
+.proposal-compare .label { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.proposal-compare p, .proposal-compare blockquote { margin: 0; line-height: 1.55; }
+.proposal-compare blockquote { border-left: 3px solid var(--accent); padding-left: 10px; font-style: italic; color: var(--text-2); }
+.proposal-source { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; }
+.proposal-source a { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--primary); }
+.proposal-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.proposal-actions .input { flex: 1; min-width: 220px; height: 40px; }
+
+/* Sélecteurs à boutons (Cultures, Finances, Administration) : règle retirée par erreur avec l'ancien sélecteur de période */
+.segmented { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 11px; flex-wrap: wrap; }
+.segmented button {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text-2); font-weight: 600; font-size: 0.84rem; cursor: pointer;
+}
+.segmented button:hover { color: var(--text); }
+.segmented button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+/* Un libellé masqué (sr-only, en position absolue) ne doit pas élargir la page hors de la zone de défilement */
+.table-wrap { position: relative; }

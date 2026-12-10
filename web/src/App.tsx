@@ -15,6 +15,7 @@ import FinancesPage from './pages/FinancesPage';
 import ReportsPage from './pages/ReportsPage';
 import ProfilePage from './pages/ProfilePage';
 import AssistantPage from './pages/AssistantPage';
+import AdminPage from './pages/AdminPage';
 import { PeriodProvider } from './core/period';
 import { ALL_ITEMS } from './routes';
 
@@ -29,10 +30,20 @@ const PAGES: Record<string, JSX.Element> = {
   '/rapports': <ReportsPage />,
   '/profil': <ProfilePage />,
   '/assistant': <AssistantPage />,
+  '/admin': <AdminPage />,
 };
 
+/** Le menu n'affiche l'administration qu'aux administrateurs ; l'adresse tapée à la main renvoie à l'accueil.
+    (La vraie protection est côté serveur : chaque route d'administration répond 403 à un exploitant.) */
+function AdminRoute() {
+  const { user } = useAuth();
+  const allowed = user?.is_platform_admin ?? user?.role === 'admin';
+  return allowed ? <AdminPage /> : <Navigate to="/" replace />;
+}
+
 function Gate() {
-  const { status, error, preferences, reload, logout } = useAuth();
+  const { status, error, preferences, user, reload, logout } = useAuth();
+  const isAdmin = user?.is_platform_admin ?? user?.role === 'admin';
 
   if (status === 'anonymous') return <LoginPage />;
   if (status === 'loading') return <FullPageSpinner label="Chargement de votre exploitation…" />;
@@ -48,6 +59,20 @@ function Gate() {
       </div>
     );
   }
+  // Un administrateur n'a pas besoin d'exploitation : il arrive directement sur l'administration
+  if (status === 'no_farm' && isAdmin) {
+    return (
+      <PeriodProvider initial={preferences.default_period}>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/profil" element={<ProfilePage />} />
+            <Route path="*" element={<Navigate to="/admin" replace />} />
+          </Route>
+        </Routes>
+      </PeriodProvider>
+    );
+  }
   if (status === 'no_farm') return <FarmSetupPage />;
 
   return (
@@ -55,7 +80,7 @@ function Gate() {
       <Routes>
         <Route element={<AppShell />}>
           {ALL_ITEMS.map((item) => (
-            <Route key={item.path} path={item.path} element={PAGES[item.path] || <UpcomingPage item={item} />} />
+            <Route key={item.path} path={item.path} element={item.path === '/admin' ? <AdminRoute /> : PAGES[item.path] || <UpcomingPage item={item} />} />
           ))}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
