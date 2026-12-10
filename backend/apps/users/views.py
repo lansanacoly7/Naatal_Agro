@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -20,16 +21,45 @@ from .models import OTPToken
 
 User = get_user_model()
 
+def login_username(identifier):
+    """
+    Identifiant saisi à la connexion (numéro de téléphone OU adresse e-mail) -> ``username`` du compte.
+    Une adresse portée par plusieurs anciens comptes est ambiguë : la connexion échoue plutôt que d'en choisir un.
+    """
+    identifier = str(identifier or '').strip()
+    if '@' not in identifier:
+        return clean_phone(identifier)
+    matches = list(User.objects.filter(email__iexact=identifier)[:2])
+    return matches[0].username if len(matches) == 1 else identifier.lower()
+
+
+EMAIL_TAKEN = "Cette adresse e-mail est déjà associée à un compte."
+
+
+def email_taken(email, exclude_pk=None):
+    """Vrai si un autre compte utilise déjà cette adresse (comme e-mail ou comme identifiant)."""
+    users = User.objects.filter(Q(email__iexact=email) | Q(username__iexact=email))
+    if exclude_pk is not None:
+        users = users.exclude(pk=exclude_pk)
+    return users.exists()
+
+
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # Remplace 'username' par 'phone_number' dans les champs attendus
-        self.fields['phone_number'] = serializers.CharField()
+        # Le mobile envoie « phone_number » ; le web envoie « phone_number » ou « email »
+        self.fields['phone_number'] = serializers.CharField(required=False, allow_blank=True)
+        self.fields['email'] = serializers.CharField(required=False, allow_blank=True)
         del self.fields[self.username_field]
 
     def validate(self, attrs):
-        # Mappe phone_number vers username pour que simple_jwt fonctionne
-        attrs[self.username_field] = clean_phone(attrs.pop('phone_number'))
+        phone = attrs.pop('phone_number', '')
+        email = attrs.pop('email', '')
+        identifier = (email or phone).strip()
+        if not identifier:
+            raise serializers.ValidationError(
+                {'phone_number': ["Saisissez votre numéro de téléphone ou votre adresse e-mail."]})
+        attrs[self.username_field] = login_username(identifier)
         data = super().validate(attrs)
         
         # Add user details to response
@@ -45,7 +75,8 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     throttle_scope = 'auth'
 
 class RegisterSerializer(serializers.ModelSerializer):
-    phone_number = serializers.CharField(write_only=True)
+    # Téléphone OU adresse e-mail : au moins l'un des deux (voir validate)
+    phone_number = serializers.CharField(write_only=True, required=False, allow_blank=True, default='')
     full_name = serializers.CharField(write_only=True)
     password = serializers.CharField(write_only=True)
     language = serializers.CharField(write_only=True, required=False, default='fr')
@@ -63,6 +94,8 @@ class RegisterSerializer(serializers.ModelSerializer):
         fields = ('phone_number', 'full_name', 'password', 'language', 'location', 'role', 'email', 'date_of_birth', 'main_crops', 'privacy_accepted', 'otp_code')
 
     def validate_phone_number(self, value):
+        if not value.strip():
+            return ''
         try:
             cleaned = normalize_phone(value)
         except ValueError as exc:
@@ -71,10 +104,20 @@ class RegisterSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Ce numéro de téléphone est déjà associé à un compte.")
         return cleaned
 
+    def validate_email(self, value):
+        value = value.strip().lower()
+        if value and email_taken(value):
+            raise serializers.ValidationError(EMAIL_TAKEN)
+        return value
+
     def validate(self, attrs):
+        identifier = attrs['phone_number'] or attrs.get('email', '')
+        if not identifier:
+            raise serializers.ValidationError(
+                {'phone_number': ["Indiquez un numéro de téléphone ou une adresse e-mail."]})
         # Le validateur de similarité compare le mot de passe aux données du compte futur
         candidate = User(
-            username=attrs['phone_number'],
+            username=identifier,
             phone=attrs['phone_number'],
             first_name=attrs.get('full_name', ''),
             email=attrs.get('email', ''),
@@ -87,6 +130,8 @@ class RegisterSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'privacy_accepted': ["L'acceptation de la politique de confidentialité est obligatoire."]})
         attrs['otp_token'] = None
         if settings.OTP_REQUIRED_FOR_REGISTER:
+            if not attrs['phone_number']:
+                raise serializers.ValidationError({'phone_number': ["Un numéro de téléphone est obligatoire."]})
             token = OTPToken.verify_code(attrs['phone_number'], 'register', attrs.get('otp_code', ''))
             if token is None:
                 raise serializers.ValidationError({'otp_code': ['Code de vérification invalide ou expiré.']})
@@ -105,8 +150,8 @@ class RegisterSerializer(serializers.ModelSerializer):
         phone_num = validated_data['phone_number']
         otp_token = validated_data.get('otp_token')
         user = User.objects.create_user(
-            username=phone_num,
-            phone=phone_num,
+            username=phone_num or validated_data['email'],
+            phone=phone_num or None,
             password=validated_data['password'],
             first_name=validated_data['full_name'],
             language=validated_data.get('language', 'fr'),
@@ -186,7 +231,22 @@ class UserProfileSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Le champ 'main_crops' doit être une liste de cultures.")
         return [str(c).strip() for c in value if str(c).strip()]
 
+    def validate_email(self, value):
+        value = (value or '').strip().lower()
+        user = self.instance
+        if user is None:
+            return value
+        if value and value != (user.email or '').lower() and email_taken(value, user.pk):
+            raise serializers.ValidationError(EMAIL_TAKEN)
+        if not value and not user.phone:
+            raise serializers.ValidationError("L'adresse e-mail est votre identifiant de connexion : elle est obligatoire.")
+        return value
+
     def update(self, instance, validated_data):
+        # Compte créé par e-mail : l'identifiant suit la nouvelle adresse
+        new_email = validated_data.get('email')
+        if new_email and not instance.phone and '@' in instance.username:
+            instance.username = new_email
         if 'full_name' in validated_data:
             full_name = validated_data.pop('full_name').strip()
             if full_name:
