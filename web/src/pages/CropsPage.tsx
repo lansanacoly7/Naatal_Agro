@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { CalendarClock, LandPlot, Smartphone, Sprout, TrendingUp, Wheat } from 'lucide-react';
 import { useApi } from '../core/useApi';
 import FilterBar from '../components/FilterBar';
+import { Pager, SearchBox, useList } from '../components/paging';
 import { useFilterQuery, usePeriod } from '../core/period';
 import type { CropFigures, Overview } from '../core/enterprise';
 import { date, fcfa, num } from '../core/format';
@@ -65,6 +66,11 @@ function CropsDashboard({ o, filter, setFilter }: { o: Overview; filter: Filter;
     .sort((a, b) => (b.profit_per_ha as number) - (a.profit_per_ha as number))
     .map((c) => ({ label: c.name, value: c.profit_per_ha as number, note: num(c.area_ha, 'ha') })), [crops]);
   const notComputable = crops.filter((c) => c.profit_per_ha === null);
+  // Les cultures en cours d'abord, puis les récoltes les plus récentes
+  const ordered = [...visible].sort((a, b) => (a.status === b.status
+    ? b.expected_harvest_date.localeCompare(a.expected_harvest_date)
+    : a.status === 'active' ? -1 : 1));
+  const cycle = useList(ordered, (c) => `${c.name} ${c.crop_type} ${c.location}`, 10);
 
   return (
     <>
@@ -85,6 +91,7 @@ function CropsDashboard({ o, filter, setFilter }: { o: Overview; filter: Filter;
             <h2>Cycle de chaque culture</h2>
             <p className="muted small">De la date de semis à la récolte prévue. Chiffres en FCFA sur la période choisie.</p>
           </div>
+          <SearchBox list={cycle} label="Chercher une culture ou une parcelle…" />
           <div className="segmented" role="group" aria-label="Filtrer par état">
             {([['all', 'Toutes'], ['active', 'En cours'], ['harvested', 'Récoltées']] as [Filter, string][]).map(([k, l]) => (
               <button key={k} type="button" className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{l}</button>
@@ -92,19 +99,22 @@ function CropsDashboard({ o, filter, setFilter }: { o: Overview; filter: Filter;
           </div>
         </header>
         {visible.length ? (
-          <ul className="crop-list">{visible.map((c) => <CropRow key={c.id} c={c} />)}</ul>
+          <>
+            <ul className="crop-list">{cycle.rows.map((c) => <CropRow key={c.id} c={c} />)}</ul>
+            <Pager list={cycle} />
+          </>
         ) : (
           <p className="muted small" style={{ padding: '0 20px 20px' }}>Aucune culture dans cet état.</p>
         )}
       </section>
 
       <div className="grid-1-1">
-        <ChartCard title="Bénéfice par hectare" subtitle="Par culture, en FCFA/ha, sur la période"
+        <ChartCard title="Bénéfice par hectare" subtitle="Les 12 meilleures cultures de la période, en FCFA/ha (tout le détail dans « Tableau »)"
           table={<DataTable columns={[{ key: 'c', label: 'Culture' }, { key: 'a', label: 'Surface', align: 'right' }, { key: 'v', label: 'Bénéfice/ha', align: 'right' }]}
             rows={crops.map((c) => ({ c: c.name, a: num(c.area_ha, 'ha'), v: <Money value={c.profit_per_ha} /> }))} />}>
-          {perHa.length ? <RankedBars rows={perHa} format={fcfa} /> : <p className="muted small">Aucune culture n'a encore de vente ni de dépense sur la période.</p>}
+          {perHa.length ? <RankedBars rows={perHa.slice(0, 12)} format={fcfa} /> : <p className="muted small">Aucune culture n'a encore de vente ni de dépense sur la période.</p>}
           {notComputable.length > 0 && perHa.length > 0 && (
-            <p className="muted small" style={{ marginTop: 14 }}>Non calculable (ni vente ni dépense) : {notComputable.map((c) => c.name).join(', ')}.</p>
+            <p className="muted small" style={{ marginTop: 14 }}>{notComputable.length} culture(s) sans vente ni dépense : bénéfice non calculable.</p>
           )}
         </ChartCard>
 
@@ -158,6 +168,7 @@ function CropRow({ c }: { c: CropFigures }) {
 
 function Yields({ crops }: { crops: CropFigures[] }) {
   const rows = crops.flatMap((c) => c.harvest.map((h) => ({ crop: c, h })));
+  const paged = useList(rows, (r) => r.crop.name, 10);
   if (!rows.length) {
     return (
       <EmptyState icon={<Wheat size={24} />} title="Aucune récolte sur la période">
@@ -170,7 +181,7 @@ function Yields({ crops }: { crops: CropFigures[] }) {
       <table className="table">
         <thead><tr><th>Culture</th><th style={{ textAlign: 'right' }}>Récolté</th><th style={{ textAlign: 'right' }}>Surface</th><th style={{ textAlign: 'right' }}>Rendement</th></tr></thead>
         <tbody>
-          {rows.map(({ crop, h }) => (
+          {paged.rows.map(({ crop, h }) => (
             <tr key={`${crop.id}-${h.unit}`}>
               <td><strong>{crop.name}</strong></td>
               <td style={{ textAlign: 'right' }}>{num(h.quantity, h.unit)}</td>
@@ -180,6 +191,7 @@ function Yields({ crops }: { crops: CropFigures[] }) {
           ))}
         </tbody>
       </table>
+      <Pager list={paged} />
     </div>
   );
 }

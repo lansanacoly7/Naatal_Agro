@@ -3,6 +3,7 @@ import { AlertCircle, AlertOctagon, CalendarClock, Pencil, Plus, Tractor, Trash2
 import { api, errorMessage } from '../core/api';
 import { useApi } from '../core/useApi';
 import FilterBar from '../components/FilterBar';
+import { Pager, SearchBox, useList } from '../components/paging';
 import { useFilterQuery, usePeriod } from '../core/period';
 import { CONDITION_OPTIONS, EQUIPMENT_TYPE_OPTIONS, Equipment, MaintenanceRecord, Overview } from '../core/enterprise';
 import { date, fcfa, num } from '../core/format';
@@ -23,7 +24,7 @@ export default function EquipmentPage() {
   const { period, scope } = usePeriod();
   const query = useFilterQuery([]);
   const equipment = useApi<Equipment[]>('/enterprise/equipment/');
-  const maintenance = useApi<MaintenanceRecord[]>('/enterprise/maintenance/');
+  const maintenance = useApi<MaintenanceRecord[]>('/enterprise/maintenance/', { start: period.start, end: period.end });
   const overview = useApi<Overview>('/enterprise/overview/', query);
   const [editing, setEditing] = useState<Equipment | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Equipment | null>(null);
@@ -32,6 +33,7 @@ export default function EquipmentPage() {
 
   const reloadAll = () => { equipment.reload(); maintenance.reload(); overview.reload(); };
   const list = equipment.data || [];
+  const park = useList(list, (e) => `${e.name} ${e.equipment_type_label} ${e.condition_label}`);
   const records = useMemo(() => (maintenance.data || []).filter((m) => m.date >= period.start && m.date <= period.end), [maintenance.data, period]);
   const schedule = useMemo(() => list.filter((e) => e.next_maintenance_date)
     .map((e) => ({ e, days: daysUntil(e.next_maintenance_date as string) }))
@@ -70,7 +72,10 @@ export default function EquipmentPage() {
           <Tiles o={overview.data!} />
 
           <section className="card">
-            <header className="card-section-head"><div><h2>Parc de matériel</h2><p className="muted small">Valeurs d'achat et total des entretiens enregistrés, en FCFA.</p></div></header>
+            <header className="card-section-head">
+              <div><h2>Parc de matériel</h2><p className="muted small">Valeurs d'achat et total des entretiens enregistrés, en FCFA.</p></div>
+              <SearchBox list={park} label="Chercher un matériel, un état…" />
+            </header>
             <div className="table-wrap">
               <table className="table">
                 <thead><tr>
@@ -78,7 +83,7 @@ export default function EquipmentPage() {
                   <th style={{ textAlign: 'right' }}>Entretiens (total)</th><th>Prochain entretien</th><th><span className="sr-only">Actions</span></th>
                 </tr></thead>
                 <tbody>
-                  {list.map((e) => (
+                  {park.rows.map((e) => (
                     <tr key={e.id}>
                       <td><strong>{e.name}</strong><div className="muted small">{e.equipment_type_label}</div></td>
                       <td><span className={`badge ${CONDITION_BADGE[e.condition] || 'badge-muted'}`}>{e.condition_label}</span></td>
@@ -98,6 +103,7 @@ export default function EquipmentPage() {
                 </tbody>
               </table>
             </div>
+            <Pager list={park} />
           </section>
 
           <div className="grid-1-1">
@@ -105,7 +111,7 @@ export default function EquipmentPage() {
               <header className="card-section-head"><div><h2>Calendrier d'entretien</h2><p className="muted small">Du plus urgent au plus lointain</p></div></header>
               {schedule.length ? (
                 <ul className="timeline">
-                  {schedule.map(({ e, days }) => (
+                  {schedule.slice(0, 10).map(({ e, days }) => (
                     <li key={e.id}>
                       <span className="tl-icon" style={days < 0 ? { background: 'var(--danger-soft)', color: 'var(--danger)' } : undefined}>
                         {days < 0 ? <AlertOctagon size={17} /> : <CalendarClock size={17} />}

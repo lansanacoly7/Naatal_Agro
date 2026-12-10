@@ -380,3 +380,27 @@ class PreferenceTests(APITestCase):
                                            format='json').status_code, 400)
         self.assertEqual(self.client.patch(BASE + 'preferences/', {'hidden_alerts': ['pirate']},
                                            format='json').status_code, 400)
+
+class PeriodListTests(APITestCase):
+    def setUp(self):
+        self.user = make_user('periode')
+        self.client.force_authenticate(self.user)
+        self.farm = Farm.objects.create(owner=self.user, name='Ferme')
+
+    def test_crops_of_another_year_are_not_listed(self):
+        make_crop(self.user, 'Actuelle')
+        Crop.objects.create(user=self.user, name='Ancienne', crop_type='mil', area_size=1, location='x',
+                            planting_date=datetime.date(TODAY.year - 3, 7, 1),
+                            expected_harvest_date=datetime.date(TODAY.year - 3, 10, 1), status='harvested')
+        names = [c['name'] for c in self.client.get(BASE + 'overview/').data['crops']]
+        self.assertEqual(names, ['Actuelle'])
+
+    def test_payroll_can_be_limited_to_a_period(self):
+        employee = Employee.objects.create(farm=self.farm, full_name='A', position='Ouvrier', contract_type='cdi',
+                                           pay_rate=Decimal('100000'))
+        for day in (TODAY, TODAY - datetime.timedelta(days=800)):
+            PayrollPayment.objects.create(farm=self.farm, employee=employee, date=day, amount=Decimal('100000'))
+        self.assertEqual(len(self.client.get(BASE + 'payroll/').data), 2)
+        start = (TODAY - datetime.timedelta(days=30)).isoformat()
+        self.assertEqual(len(self.client.get(BASE + f'payroll/?start={start}&end={TODAY.isoformat()}').data), 1)
+

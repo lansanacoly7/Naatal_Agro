@@ -258,8 +258,8 @@ export function RankedBars({ rows, format, color = 'var(--series-revenue)' }: {
   const max = Math.max(...rows.map((r) => Math.abs(r.value)), 1);
   return (
     <ul className="ranked">
-      {rows.map((r) => (
-        <li key={r.label} title={`${r.label} : ${format(r.value)}${r.note ? ` (${r.note})` : ''}`}>
+      {rows.map((r, i) => (
+        <li key={`${i}-${r.label}`} title={`${r.label} : ${format(r.value)}${r.note ? ` (${r.note})` : ''}`}>
           <div className="ranked-top">
             <span className="ranked-label">{r.label}</span>
             <span className="ranked-value">{format(r.value)}{r.note && <em> · {r.note}</em>}</span>

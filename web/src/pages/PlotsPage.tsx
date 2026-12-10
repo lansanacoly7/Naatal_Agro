@@ -3,6 +3,7 @@ import { AlertCircle, Droplets, Layers, Map as MapIcon, MapPin, Pencil, Plus, Sp
 import { api, errorMessage } from '../core/api';
 import { useApi } from '../core/useApi';
 import FilterBar from '../components/FilterBar';
+import { Pager, SearchBox, useList } from '../components/paging';
 import { useFilterQuery, usePeriod } from '../core/period';
 import { useTheme } from '../core/theme';
 import { CropOption, IRRIGATION_OPTIONS, Overview, Plot, PlotFigures, SOIL_OPTIONS } from '../core/enterprise';
@@ -24,6 +25,7 @@ export default function PlotsPage() {
 
   const figures = useMemo(() => new Map((overview.data?.plots || []).map((p) => [p.id, p])), [overview.data]);
   const rows: PlotFigures[] = useMemo(() => (overview.data?.plots || []), [overview.data]);
+  const table = useList(rows, (p) => `${p.name} ${p.soil_type} ${p.irrigation} ${p.crops.map((c) => c.name).join(' ')}`);
 
   // Parcelle à sélectionner dès qu'elle apparaît (juste enregistrée : la liste n'est pas encore rechargée)
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -91,7 +93,10 @@ export default function PlotsPage() {
           </div>
 
           <section className="card" style={{ marginTop: 20 }}>
-            <header className="chart-head"><div><h2>Toutes les parcelles</h2><p className="muted small">Chiffres de la période choisie, en FCFA. Cliquez une ligne pour afficher sa fiche.</p></div></header>
+            <header className="chart-head">
+              <div><h2>Toutes les parcelles</h2><p className="muted small">Chiffres de la période choisie, en FCFA. Cliquez une ligne pour afficher sa fiche.</p></div>
+              <SearchBox list={table} label="Chercher une parcelle ou une culture…" />
+            </header>
             <div className="table-wrap">
               <table className="table table-hover">
                 <thead><tr>
@@ -100,12 +105,12 @@ export default function PlotsPage() {
                   <th style={{ textAlign: 'right' }}>Bénéfice</th><th style={{ textAlign: 'right' }}>Bénéfice/ha</th><th>Rendement</th>
                 </tr></thead>
                 <tbody>
-                  {rows.map((p) => (
+                  {table.rows.map((p) => (
                     <tr key={p.id} className={p.id === selectedId ? 'is-selected' : ''} onClick={() => setSelectedId(p.id)}
                       tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setSelectedId(p.id); }}>
                       <td><strong>{p.name}</strong><div className="muted small">{p.soil_type} · {p.irrigation}</div></td>
                       <td style={{ textAlign: 'right' }}>{num(p.area_ha, 'ha')}</td>
-                      <td>{p.crops.length ? p.crops.map((c) => c.name).join(', ') : <span className="muted">aucune</span>}</td>
+                      <td>{p.crops.length ? <CropNames names={p.crops.map((c) => c.name)} /> : <span className="muted">aucune</span>}</td>
                       <td style={{ textAlign: 'right' }}>{fcfa(p.revenue)}</td>
                       <td style={{ textAlign: 'right' }}>{fcfa(p.costs)}</td>
                       <td style={{ textAlign: 'right' }}><Money value={p.profit} /></td>
@@ -116,6 +121,7 @@ export default function PlotsPage() {
                 </tbody>
               </table>
             </div>
+            <Pager list={table} />
           </section>
         </>
       )}
@@ -127,6 +133,15 @@ export default function PlotsPage() {
       )}
       {deleting && <DeletePlot plot={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); setSelectedId(null); reloadAll(); }} />}
     </>
+  );
+}
+
+/** Les deux premières cultures, puis le nombre des autres. */
+function CropNames({ names }: { names: string[] }) {
+  return (
+    <span title={names.join('\n')}>
+      {names.slice(-2).join(', ')}{names.length > 2 && <span className="muted"> + {names.length - 2} autre(s)</span>}
+    </span>
   );
 }
 

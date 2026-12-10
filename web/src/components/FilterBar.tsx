@@ -68,7 +68,7 @@ export default function FilterBar({ scopes = [] }: { scopes?: ScopeKey[] }) {
               <span>Culture</span>
               <select value={scope.crop} onChange={(e) => setScope({ ...scope, crop: e.target.value })}>
                 <option value="">Toutes les cultures</option>
-                {crops.map((c) => <option key={c.id} value={c.id}>{c.name}{scope.plot ? '' : ` — ${c.plotName}`}</option>)}
+                {crops.map((c) => <option key={c.id} value={c.id}>{c.name.includes(c.plotName) ? c.name : `${c.name} — ${c.plotName}`}</option>)}
               </select>
             </label>
           )}

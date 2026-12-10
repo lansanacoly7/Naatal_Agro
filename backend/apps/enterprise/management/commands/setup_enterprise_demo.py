@@ -1,13 +1,16 @@
 """
 Données de DÉMONSTRATION de l'espace « Grandes exploitations » (développement uniquement).
 
-Complète le compte de démonstration créé par ``setup_demo`` avec une grande exploitation fictive : parcelles,
-grandes cultures, employés, matériel, salaires versés, entretiens, ventes et dépenses sur 12 mois. Toutes les valeurs
-sont FICTIVES et déterministes ; l'exploitation porte ``is_demo=True`` pour que l'interface l'annonce comme telle.
+Complète le compte de démonstration créé par ``setup_demo`` avec une grande entreprise agricole fictive : 40 parcelles
+(environ 550 ha), trois années de campagnes, 120 employés et leur paie, 40 matériels et leurs entretiens, ventes,
+dépenses et stocks. Toutes les valeurs sont FICTIVES et déterministes (tirage à graine fixe) ; l'exploitation porte
+``is_demo=True`` pour que l'interface l'annonce comme telle.
 
 Relancer la commande remplace l'exploitation de démonstration précédente (et tout ce qui lui est rattaché).
 """
 import datetime
+import random
+import uuid
 from decimal import Decimal
 
 from django.conf import settings
@@ -15,8 +18,10 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 
 from apps.agriculture.models import Activity, AgronomicGuide, Crop, Harvest
+from apps.finances.categories import infer_activity_category
 from apps.finances.models import Sale, Transaction
 from apps.inventory.models import StockItem
 from apps.users.management.commands.setup_demo import DEMO_PASS, DEMO_PHONE
@@ -27,99 +32,111 @@ User = get_user_model()
 D = Decimal
 MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre',
           'novembre', 'décembre']
-DEMO_CROP_TAG = "[démo exploitation]"
+OLD_DEMO_TAG = "[démo exploitation]"  # marque des anciennes versions, à nettoyer
+MONTHS_SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
+SEED = 2026
+YEARS = 3
 
-# (parcelle, surface ha, lat, lng, sol, irrigation)
-PLOTS = [
-    ("Bloc Nord — Céréales", D('24'), D('14.7432'), D('-17.1601'), 'dior', 'pluvial'),
-    ("Bloc Est — Arachide", D('18'), D('14.7365'), D('-17.1458'), 'dior', 'pluvial'),
-    ("Périmètre maraîcher", D('8.5'), D('14.7248'), D('-17.1720'), 'argilo_limoneux', 'goutte_a_goutte'),
-    ("Rizière du bas-fond", D('12'), D('14.7120'), D('-17.1580'), 'deck', 'gravitaire'),
-    ("Verger de mangues", D('6'), D('14.7302'), D('-17.1834'), 'deck_dior', 'aspersion'),
-    ("Parcelle d'essai", D('2.5'), D('14.7190'), D('-17.1902'), 'sale', 'manuel'),
+# clé : (libellé, variété, fiche, cycle jours, rendement kg/ha, prix FCFA/kg, coût FCFA/ha)
+CROP_KINDS = {
+    'mil': ("Mil", "Mil Souna 3", 'mil', 110, 1200, 270, 125_000),
+    'arachide': ("Arachide", "Arachide 55-437", 'arachide', 105, 1500, 420, 235_000),
+    'mais': ("Maïs", "Maïs Obatampa", 'mais', 110, 3600, 250, 410_000),
+    'niebe': ("Niébé", "Niébé Yacine", 'niebe', 75, 900, 520, 145_000),
+    'riz': ("Riz", "Riz Sahel 108", 'riz-irrigue', 125, 5600, 225, 640_000),
+    'oignon': ("Oignon", "Oignon Violet de Galmi", 'oignon', 115, 22_000, 215, 1_850_000),
+    'tomate': ("Tomate", "Tomate Mongal", 'tomate-industrielle', 100, 24_000, 190, 1_950_000),
+    'pomme_de_terre': ("Pomme de terre", "Pomme de terre Sahel", 'pomme-de-terre', 95, 19_000, 260, 2_350_000),
+    'chou': ("Chou", "Chou KK Cross", 'chou', 85, 24_000, 150, 1_300_000),
+    'pasteque': ("Pastèque", "Pastèque Kaolack", 'pasteque', 80, 23_000, 110, 850_000),
+    'piment': ("Piment", "Piment Safi", 'piment', 120, 7_500, 520, 1_650_000),
+    'mangue': ("Mangue", "Mangue Kent", 'mangue', 170, 8_000, 300, 690_000),
+}
+
+# zone : (préfixe, nombre, surface min/max, sol, irrigation, [(mois de semis, cultures possibles)])
+ZONES = [
+    ("Grandes cultures", 14, (18, 28), 'dior', 'pluvial', [(7, ['mil', 'arachide', 'mais', 'niebe'])]),
+    ("Maraîchage", 12, (3.5, 6.5), 'argilo_limoneux', 'goutte_a_goutte',
+     [(10, ['oignon', 'tomate', 'pomme_de_terre', 'chou']), (3, ['pasteque', 'piment', 'tomate'])]),
+    ("Rizière", 8, (12, 18), 'deck', 'gravitaire', [(2, ['riz']), (7, ['riz'])]),
+    ("Verger", 6, (9, 14), 'deck_dior', 'aspersion', [(1, ['mangue'])]),
 ]
 
-# (nom, type, guide, parcelle, surface, jours depuis semis, cycle jours, statut,
-#  [(jours avant aujourd'hui, quantité kg)], prix FCFA/kg, [(jours, activité, coût)])
-CROPS = [
-    ("Mil Souna 3", "Mil", 'mil', 0, 24, 170, 120, 'harvested',
-     [(45, 26400)], 250, [(168, "Labour et semis", 480000), (140, "Engrais NPK", 720000), (110, "Sarclage", 360000)]),
-    ("Arachide 55-437", "Arachide", 'arachide', 1, 18, 150, 105, 'harvested',
-     [(40, 21600)], 420, [(148, "Semences certifiées", 810000), (120, "Traitement fongicide", 270000)]),
-    ("Oignon Violet de Galmi", "Oignon", 'oignon', 2, 5, 70, 110, 'active',
-     [], 0, [(68, "Repiquage", 350000), (40, "Fertilisation", 230000), (12, "Traitement insecticide", 95000)]),
-    ("Tomate Mongal", "Tomate", 'tomate', 2, 3.5, 95, 105, 'active',
-     [(12, 18500)], 230, [(94, "Plants et tuteurage", 290000), (60, "Fertigation", 180000)]),
-    ("Riz Sahel 108", "Riz", 'riz', 3, 12, 115, 135, 'active',
-     [], 0, [(113, "Planage et repiquage", 640000), (80, "Urée", 410000), (35, "Désherbage", 220000)]),
-    ("Mangue Kent", "Mangue", 'mangue', 4, 6, 300, 330, 'active',
-     [(160, 32000)], 310, [(200, "Taille et traitement", 260000), (120, "Récolte et conditionnement", 340000)]),
+FIRST_NAMES = ["Abdoulaye", "Aminata", "Cheikh", "Mariama", "Ibrahima", "Fatou", "Moussa", "Ousseynou", "Khady", "Pape",
+               "Lamine", "Awa", "Modou", "Astou", "Serigne", "Ndeye", "Mamadou", "Coumba", "Alioune", "Bineta",
+               "Souleymane", "Rokhaya", "El Hadji", "Maïmouna", "Babacar", "Seynabou", "Idrissa", "Adja", "Boubacar",
+               "Diarra"]
+LAST_NAMES = ["Diop", "Ndiaye", "Fall", "Sarr", "Ba", "Sow", "Faye", "Gaye", "Cissé", "Thiam", "Diallo", "Seck", "Mbaye",
+              "Diouf", "Sy", "Kane", "Wade", "Niang", "Sène", "Guèye"]
+
+# (poste, nombre, contrat, base de paie, taux min, taux max, zone d'affectation)
+POSITIONS = [
+    ("Directeur d'exploitation", 1, 'cdi', 'monthly', 750_000, 750_000, None),
+    ("Responsable administratif et financier", 1, 'cdi', 'monthly', 520_000, 520_000, None),
+    ("Comptable", 3, 'cdi', 'monthly', 260_000, 320_000, None),
+    ("Ingénieur agronome", 3, 'cdi', 'monthly', 420_000, 480_000, None),
+    ("Chef de culture", 8, 'cdi', 'monthly', 210_000, 270_000, 'any'),
+    ("Technicien irrigation", 8, 'cdd', 'monthly', 160_000, 200_000, 'any'),
+    ("Tractoriste", 9, 'cdd', 'monthly', 150_000, 190_000, 'Grandes cultures'),
+    ("Chauffeur", 5, 'cdi', 'monthly', 130_000, 160_000, None),
+    ("Magasinier", 4, 'cdi', 'monthly', 135_000, 170_000, None),
+    ("Mécanicien", 3, 'cdi', 'monthly', 175_000, 220_000, None),
+    ("Gardien", 7, 'cdi', 'monthly', 90_000, 115_000, 'any'),
+    ("Ouvrier agricole", 38, 'saisonnier', 'daily', 3_500, 4_500, 'any'),
+    ("Ouvrier maraîcher", 20, 'journalier', 'daily', 3_000, 4_000, 'Maraîchage'),
+    ("Ouvrier rizière", 8, 'journalier', 'daily', 3_000, 4_000, 'Rizière'),
+    ("Stagiaire agronomie", 2, 'stagiaire', 'monthly', 60_000, 60_000, None),
 ]
 
-# (nom, poste, contrat, base de paie, taux, jours/mois, parcelle, embauche (jours), actif)
-EMPLOYEES = [
-    ("Abdoulaye Diop", "Chef d'exploitation", 'cdi', 'monthly', 350000, None, None, 1500, True),
-    ("Aminata Sarr", "Comptable", 'cdi', 'monthly', 280000, None, None, 900, True),
-    ("Cheikh Fall", "Chef de culture céréales", 'cdi', 'monthly', 220000, None, 0, 1100, True),
-    ("Mariama Ba", "Cheffe du maraîchage", 'cdi', 'monthly', 210000, None, 2, 700, True),
-    ("Ibrahima Ndiaye", "Tractoriste", 'cdd', 'monthly', 175000, None, 0, 400, True),
-    ("Fatou Cissé", "Technicienne irrigation", 'cdd', 'monthly', 185000, None, 3, 300, True),
-    ("Moussa Sow", "Gardien", 'cdi', 'monthly', 110000, None, None, 1300, True),
-    ("Ousseynou Gaye", "Ouvrier agricole", 'saisonnier', 'daily', 4000, 24, 1, 120, True),
-    ("Khady Faye", "Ouvrière maraîchère", 'journalier', 'daily', 3500, 22, 2, 90, True),
-    ("Pape Thiam", "Ouvrier rizière", 'journalier', 'daily', 3500, None, 3, 60, True),
-    ("Lamine Diallo", "Ouvrier agricole", 'saisonnier', 'daily', 4000, 20, 0, 400, False),
+# (nom, type, quantité, prix min, prix max)
+EQUIPMENT_KINDS = [
+    ("Tracteur Massey Ferguson 375", 'tracteur', 4, 17_000_000, 20_000_000),
+    ("Tracteur Mahindra 575", 'tracteur', 3, 11_500_000, 13_500_000),
+    ("Motoculteur Kubota", 'motoculteur', 3, 2_100_000, 2_600_000),
+    ("Motopompe Honda 3 pouces", 'pompe', 7, 550_000, 800_000),
+    ("Réseau goutte-à-goutte", 'irrigation', 5, 2_800_000, 4_500_000),
+    ("Pulvérisateur tracté 600 L", 'pulverisateur', 4, 900_000, 1_400_000),
+    ("Remorque 5 tonnes", 'remorque', 4, 1_700_000, 2_200_000),
+    ("Pick-up Toyota Hilux", 'vehicule', 3, 14_000_000, 19_000_000),
+    ("Camion Isuzu 10 tonnes", 'vehicule', 2, 22_000_000, 27_000_000),
+    ("Batteuse à mil et riz", 'batteuse', 3, 2_000_000, 3_400_000),
+    ("Groupe électrogène 30 kVA", 'autre', 2, 3_200_000, 4_000_000),
+]
+MAINTENANCE_LABELS = ["Vidange et filtres", "Révision générale", "Remplacement de pièces d'usure",
+                      "Réparation hydraulique", "Nettoyage et graissage", "Changement de pneus"]
+
+# (libellé, montant mensuel moyen, catégorie)
+MONTHLY_EXPENSES = [
+    ("Gasoil tracteurs et véhicules", 2_300_000, 'carburant_transport'),
+    ("Électricité des stations de pompage", 1_250_000, 'irrigation'),
+    ("Transport des récoltes vers Dakar", 900_000, 'carburant_transport'),
+    ("Sacs, caisses et emballages", 650_000, 'stockage'),
+    ("Entretien des bâtiments et magasins", 400_000, 'autre'),
 ]
 
-# (nom, type, état, achat (jours), prix, prochaine maintenance (jours, négatif = en retard), [(jours, entretien, coût)])
-EQUIPMENT = [
-    ("Tracteur Massey Ferguson 375", 'tracteur', 'bon', 1400, 18500000, 25,
-     [(150, "Vidange et filtres", 85000), (40, "Remplacement des pneus avant", 420000)]),
-    ("Tracteur Mahindra 575", 'tracteur', 'moyen', 900, 12800000, -6, [(200, "Révision moteur", 310000)]),
-    ("Motopompe Honda 3 pouces", 'pompe', 'bon', 500, 650000, 12, [(90, "Changement de joints", 35000)]),
-    ("Réseau goutte-à-goutte 8 ha", 'irrigation', 'bon', 700, 4200000, 60, [(70, "Nettoyage des goutteurs", 60000)]),
-    ("Pulvérisateur à dos 16 L (x6)", 'pulverisateur', 'moyen', 400, 210000, None, []),
-    ("Batteuse à mil", 'batteuse', 'panne', 1200, 2300000, -20, [(50, "Diagnostic courroie", 25000)]),
-    ("Remorque 5 tonnes", 'remorque', 'bon', 1000, 1900000, 90, []),
-    ("Pick-up Toyota Hilux", 'vehicule', 'bon', 600, None, 18, [(110, "Vidange", 65000), (20, "Plaquettes de frein", 90000)]),
-]
+BUYERS = {
+    'mil': ["Moulin Sentenac", "NMA Sanders"], 'arachide': ["SONACOS", "COPEOL"], 'mais': ["NMA Sanders", "AVISEN"],
+    'riz': ["Riziers de la Vallée", "Grossiste Thiaroye"], 'mangue': ["Niayes Fruits Export", "Grossiste Sandaga"],
+    'tomate': ["SOCAS", "Marché Thiaroye"], 'oignon': ["Marché Thiaroye", "Grossiste Sandaga"],
+}
+DEFAULT_BUYERS = ["Marché de Diamniadio", "Marché Thiaroye", "Auchan Sénégal"]
 
-# Ventes complémentaires des 12 derniers mois (jours avant aujourd'hui, culture, kg, prix, acheteur)
-EXTRA_SALES = [
-    (330, "Mil Souna 3", 9000, 240, "Moulin Sentenac"),
-    (300, "Arachide 55-437", 12000, 400, "SONACOS"),
-    (250, "Mangue Kent", 20000, 290, "Exportateur Niayes Fruits"),
-    (210, "Tomate Mongal", 14000, 210, "SOCAS"),
-    (35, "Mil Souna 3", 15000, 255, "Moulin Sentenac"),
-    (30, "Arachide 55-437", 16000, 430, "SONACOS"),
-    (8, "Tomate Mongal", 9000, 240, "Bana-bana du MIN de Diamniadio"),
-]
-
-# Dépenses générales non rattachées à une culture (jours, libellé, montant, catégorie)
-GENERAL_EXPENSES = [
-    (340, "Carburant tracteurs (gasoil)", 420000, 'carburant_transport'),
-    (280, "Transport des récoltes vers Dakar", 260000, 'carburant_transport'),
-    (230, "Facture électricité station de pompage", 185000, 'irrigation'),
-    (170, "Carburant tracteurs (gasoil)", 390000, 'carburant_transport'),
-    (130, "Sacs et emballages", 145000, 'stockage'),
-    (75, "Facture électricité station de pompage", 210000, 'irrigation'),
-    (25, "Carburant tracteurs (gasoil)", 360000, 'carburant_transport'),
-    # Année précédente
-    (395, "Carburant tracteurs (gasoil)", 380000, 'carburant_transport'),
-    (410, "Main-d'œuvre saisonnière récolte", 2400000, 'main_oeuvre'),
-    (450, "Engrais NPK et urée", 1650000, 'engrais'),
-    (480, "Semences certifiées", 1100000, 'semences'),
-]
-
-# Période précédente (l'année d'avant) : pour la comparaison de périodes
-PREVIOUS_YEAR = [
-    (400, "Arachide 55-437", 30000, 380, "SONACOS"),
-    (420, "Mil Souna 3", 20000, 230, "Moulin Sentenac"),
+# (nom, quantité, unité, en alerte)
+STOCK = [
+    ("Engrais NPK 15-15-15", 42, "sacs", True), ("Urée 46 %", 160, "sacs", False),
+    ("Semences d'arachide 55-437", 3200, "kg", False), ("Semences de riz Sahel 108", 450, "kg", True),
+    ("Semences de mil Souna 3", 380, "kg", False), ("Semences d'oignon Violet de Galmi", 14, "kg", True),
+    ("Semences de tomate Mongal", 9, "kg", False), ("Fongicide (mancozèbe)", 65, "kg", False),
+    ("Insecticide autorisé", 18, "L", True), ("Herbicide riz", 120, "L", False),
+    ("Compost", 85, "tonnes", False), ("Gasoil", 2600, "L", False), ("Huile moteur", 140, "L", False),
+    ("Sacs de 50 kg vides", 5200, "unités", False), ("Caisses plastiques", 1400, "unités", False),
+    ("Gaines goutte-à-goutte", 22, "rouleaux", False), ("Mil (grains)", 48_000, "kg", False),
+    ("Arachide coque", 26_000, "kg", False), ("Riz paddy", 91_000, "kg", False), ("Oignon", 18_500, "kg", False),
 ]
 
 
 class Command(BaseCommand):
-    help = "Crée une grande exploitation FICTIVE sur le compte de démonstration (développement uniquement)."
+    help = "Crée une grande entreprise agricole FICTIVE sur le compte de démonstration (développement uniquement)."
 
     def add_arguments(self, parser):
         parser.add_argument('--with-base-demo', action='store_true',
@@ -130,95 +147,230 @@ class Command(BaseCommand):
             raise CommandError("Refusé : données FICTIVES, réservées au développement (DEBUG est faux).")
         if options['with_base_demo'] or not User.objects.filter(username=DEMO_PHONE).exists():
             call_command('setup_demo', stdout=self.stdout)
-        user = User.objects.get(username=DEMO_PHONE)
-        today = datetime.date.today()
-
-        def ago(days):
-            return today - datetime.timedelta(days=days)
+        self.user = User.objects.get(username=DEMO_PHONE)
+        self.today = datetime.date.today()
+        self.rng = random.Random(SEED)
 
         with transaction.atomic():
-            # Repartir de zéro : l'exploitation (cascade + dépenses liées) et les cultures de démo précédentes
-            Farm.objects.filter(owner=user).delete()
-            for crop in Crop.objects.filter(user=user, location__endswith=DEMO_CROP_TAG):
-                Transaction.objects.filter(crop=crop).delete()
-                Sale.objects.filter(crop=crop).delete()
-                crop.delete()
-            Transaction.objects.filter(user=user, description__endswith=DEMO_CROP_TAG).delete()
+            self._clear()
+            self.farm = Farm.objects.create(owner=self.user, name="Domaine agricole de Diamniadio (démo)",
+                                            region="Dakar — Diamniadio", is_demo=True)
+            plots = self._plots()
+            crops = self._campaigns(plots)
+            employees = self._employees(plots)
+            payments = self._payroll(employees)
+            equipment = self._equipment()
+            self._general_expenses()
+            self._stock()
 
-            farm = Farm.objects.create(owner=user, name="Domaine agricole de Diamniadio (démo)",
-                                       region="Dakar — Diamniadio", is_demo=True)
-            plots = [Plot.objects.create(farm=farm, name=n, area_ha=a, latitude=lat, longitude=lng, soil_type=s,
-                                         irrigation=i) for n, a, lat, lng, s, i in PLOTS]
-
-            crops = {}
-            for (name, kind, slug, plot_i, area, since, cycle, status, harvests, price, activities) in CROPS:
-                crop = Crop.objects.create(
-                    user=user, name=name, crop_type=kind, area_size=area,
-                    location=f"{PLOTS[plot_i][0]} {DEMO_CROP_TAG}",
-                    planting_date=ago(since), expected_harvest_date=ago(since) + datetime.timedelta(days=cycle),
-                    status=status, guide=AgronomicGuide.objects.filter(slug=slug).first())
-                plots[plot_i].crops.add(crop)
-                crops[name] = crop
-                for days, label, cost in activities:
-                    Activity.objects.create(crop=crop, activity_type=label, date=ago(days), cost=D(cost))
-                for days, qty in harvests:
-                    Harvest.objects.create(user=user, crop=crop, date=ago(days), quantity=qty, unit='kg')
-                    # Environ 70 % de la récolte vendue à la récolte
-                    self._sale(user, crop, ago(days - 2), round(qty * 0.7), price, "Grossiste du MIN de Diamniadio")
-
-            for days, crop_name, qty, price, buyer in EXTRA_SALES + PREVIOUS_YEAR:
-                self._sale(user, crops[crop_name], ago(days), qty, price, buyer)
-
-            for days, label, amount, category in GENERAL_EXPENSES:
-                Transaction.objects.create(user=user, transaction_type='expense', amount=D(amount), date=ago(days),
-                                           description=f"{label} {DEMO_CROP_TAG}", category=category)
-
-            employees = []
-            for (name, position, contract, basis, rate, days, plot_i, hired, active) in EMPLOYEES:
-                employees.append(Employee.objects.create(
-                    farm=farm, full_name=name, position=position, contract_type=contract, pay_basis=basis,
-                    pay_rate=D(rate), days_per_month=days, plot=plots[plot_i] if plot_i is not None else None,
-                    hire_date=ago(hired), is_active=active, phone=f"+22177{(len(employees) * 137 + 1000000):07d}"))
-
-            # Salaires versés le dernier jour ouvré de chacun des 11 derniers mois
-            for back in range(11, 0, -1):
-                month_end = (today.replace(day=1) - datetime.timedelta(days=1))
-                for _ in range(back - 1):
-                    month_end = month_end.replace(day=1) - datetime.timedelta(days=1)
-                label = f"{MONTHS[month_end.month - 1]} {month_end.year}"
-                for e in employees:
-                    if e.hire_date and e.hire_date > month_end:
-                        continue
-                    if not e.is_active and back < 4:
-                        continue  # parti il y a trois mois
-                    worked = e.days_per_month or 18
-                    amount = e.pay_rate if e.pay_basis == 'monthly' else e.pay_rate * worked
-                    PayrollPayment.objects.create(farm=farm, employee=e, date=month_end, period_label=label,
-                                                  days_worked=None if e.pay_basis == 'monthly' else worked,
-                                                  amount=amount)
-
-            for (name, kind, condition, bought, price, next_days, records) in EQUIPMENT:
-                eq = Equipment.objects.create(
-                    farm=farm, name=name, equipment_type=kind, condition=condition, purchase_date=ago(bought),
-                    purchase_price=D(price) if price else None,
-                    next_maintenance_date=today + datetime.timedelta(days=next_days) if next_days is not None else None)
-                for days, label, cost in records:
-                    MaintenanceRecord.objects.create(farm=farm, equipment=eq, date=ago(days), description=label,
-                                                     cost=D(cost))
-
-            StockItem.objects.filter(user=user, name__in=["Mil (grains)", "Riz paddy (semences)", "Engrais NPK 15-15-15"]).delete()
-            StockItem.objects.create(user=user, name="Mil (grains)", quantity=7900, unit="kg")
-            StockItem.objects.create(user=user, name="Riz paddy (semences)", quantity=120, unit="kg", alert_status=True)
-            StockItem.objects.create(user=user, name="Engrais NPK 15-15-15", quantity=6, unit="sacs", alert_status=True)
-
+        area = sum(p.area_ha for p, _ in plots)
         self.stdout.write(self.style.SUCCESS("Exploitation de démonstration créée (valeurs FICTIVES)."))
-        self.stdout.write(f"  {len(plots)} parcelles, {len(crops)} cultures, {len(employees)} employés, "
-                          f"{farm.equipment.count()} matériels, {farm.payroll_payments.count()} salaires versés.")
+        self.stdout.write(f"  {len(plots)} parcelles ({area} ha), {crops} cultures sur {YEARS} ans, "
+                          f"{len(employees)} employés, {payments} salaires versés, {equipment} matériels.")
         self.stdout.write(self.style.SUCCESS(f"  Connexion : {DEMO_PHONE} / {DEMO_PASS}"))
 
-    @staticmethod
-    def _sale(user, crop, date, qty, price, buyer):
-        sale = Sale.objects.create(user=user, crop=crop, product_name=crop.name, quantity_sold=qty,
-                                   price_per_unit=D(price), date=date, buyer=buyer)
-        Transaction.objects.create(user=user, transaction_type='income', amount=D(str(sale.total_revenue)),
-                                   date=date, description=f"Vente de {crop.name} ({qty} kg)", sale=sale)
+    # ------------------------------------------------------------------------------------------------------------
+    def _ago(self, days):
+        return self.today - datetime.timedelta(days=days)
+
+    def _around(self, value, spread=0.12):
+        """Valeur autour d'une moyenne, arrondie."""
+        return value * self.rng.uniform(1 - spread, 1 + spread)
+
+    def _round(self, value, step=500):
+        return D(int(round(value / step) * step))
+
+    def _clear(self):
+        """Repartir de zéro sans toucher aux autres données du compte."""
+        ids = list(Crop.objects.filter(
+            Q(enterprise_plots__farm__owner=self.user, enterprise_plots__farm__is_demo=True)
+            | Q(user=self.user, location__endswith=OLD_DEMO_TAG)).values_list('id', flat=True))
+        Farm.objects.filter(owner=self.user).delete()
+        Transaction.objects.filter(crop_id__in=ids).delete()
+        Sale.objects.filter(crop_id__in=ids).delete()
+        Crop.objects.filter(id__in=ids).delete()
+        Transaction.objects.filter(
+            Q(description__endswith=OLD_DEMO_TAG) | Q(description__in=[e[0] for e in MONTHLY_EXPENSES]),
+            user=self.user).delete()
+        StockItem.objects.filter(user=self.user, name__in=[s[0] for s in STOCK]).delete()
+
+    def _plots(self):
+        plots = []
+        for zone_index, (zone, count, (low, high), soil, irrigation, seasons) in enumerate(ZONES):
+            for n in range(1, count + 1):
+                area = D(str(round(self.rng.uniform(low, high), 1)))
+                # Chaque zone occupe son quartier autour de Diamniadio
+                lat = 14.7214 + (0.022 if zone_index in (0, 3) else -0.022) + self.rng.uniform(-0.014, 0.014)
+                lng = -17.1650 + (0.024 if zone_index in (0, 1) else -0.024) + self.rng.uniform(-0.016, 0.016)
+                plot = Plot.objects.create(
+                    farm=self.farm, name=f"{zone} {n:02d}", area_ha=area, soil_type=soil, irrigation=irrigation,
+                    latitude=D(f"{lat:.6f}"), longitude=D(f"{lng:.6f}"))
+                plots.append((plot, seasons))
+        return plots
+
+    def _campaigns(self, plots):
+        guides = {g.slug: g for g in AgronomicGuide.objects.all()}
+        crops, activities, harvests, sales, txs, links = [], [], [], [], [], []
+        for index, (plot, seasons) in enumerate(plots):
+            for year in range(self.today.year - YEARS + 1, self.today.year + 1):
+                for season_index, (month, choices) in enumerate(seasons):
+                    planting = datetime.date(year, month, 1) + datetime.timedelta(days=self.rng.randint(0, 24))
+                    if planting > self.today:
+                        continue
+                    key = choices[(index + year + season_index) % len(choices)]
+                    kind, variety, slug, cycle, yield_ha, price, cost_ha = CROP_KINDS[key]
+                    expected = planting + datetime.timedelta(days=cycle)
+                    done = expected <= self.today
+                    area = float(plot.area_ha)
+                    crop = Crop(id=uuid.uuid4(), user=self.user,
+                                name=f"{variety} · {plot.name} · {MONTHS_SHORT[planting.month - 1]} {year}",
+                                crop_type=kind, area_size=area, location=plot.name, planting_date=planting,
+                                expected_harvest_date=expected, status='harvested' if done else 'active',
+                                guide=guides.get(slug))
+                    crops.append(crop)
+                    links.append(Plot.crops.through(plot_id=plot.id, crop_id=crop.id))
+
+                    budget = self._around(cost_ha * area)
+                    for offset, label, share in ((0, "Préparation du sol et semis", 0.30),
+                                                 (25, "Engrais NPK", 0.28),
+                                                 (50, "Traitement phytosanitaire", 0.14),
+                                                 (75, "Désherbage et main-d'œuvre", 0.16),
+                                                 (cycle, "Récolte et transport", 0.12)):
+                        day = planting + datetime.timedelta(days=min(offset, cycle))
+                        if day <= self.today:
+                            activities.append(Activity(id=uuid.uuid4(), crop=crop, activity_type=label, date=day,
+                                                       cost=self._round(budget * share)))
+                    if not done:
+                        continue
+                    quantity = round(self._around(yield_ha * area, 0.18), -1)
+                    harvests.append(Harvest(user=self.user, crop=crop, date=expected, quantity=quantity, unit='kg'))
+                    # 92 % vendus en trois fois ; une vente future n'existe pas encore
+                    for share, delay in ((0.45, 3), (0.30, 24), (0.17, 52)):
+                        day = expected + datetime.timedelta(days=delay)
+                        if day > self.today:
+                            continue
+                        sales.append(Sale(id=uuid.uuid4(), user=self.user, crop=crop, product_name=variety,
+                                          quantity_sold=round(quantity * share, -1),
+                                          price_per_unit=D(int(self._around(price, 0.1))), date=day,
+                                          buyer=self.rng.choice(BUYERS.get(key, DEFAULT_BUYERS))))
+
+        for a in activities:
+            txs.append(Transaction(user=self.user, transaction_type='expense', amount=a.cost, date=a.date,
+                                   description=f"Activité culture {a.crop.name} : {a.activity_type}",
+                                   category=infer_activity_category(a.activity_type, ''), crop=a.crop, activity=a))
+        for s in sales:
+            txs.append(Transaction(user=self.user, transaction_type='income', amount=D(str(round(s.total_revenue, 2))),
+                                   date=s.date, description=f"Vente de {s.crop.name}", crop=s.crop, sale=s))
+        Crop.objects.bulk_create(crops)
+        Plot.crops.through.objects.bulk_create(links)
+        Activity.objects.bulk_create(activities)
+        Harvest.objects.bulk_create(harvests)
+        Sale.objects.bulk_create(sales)
+        Transaction.objects.bulk_create(txs)
+        return len(crops)
+
+    def _employees(self, plots):
+        by_zone = {}
+        for plot, _ in plots:
+            by_zone.setdefault(plot.name.rsplit(' ', 1)[0], []).append(plot)
+        all_plots = [p for p, _ in plots]
+        names = [f"{f} {l}" for f in FIRST_NAMES for l in LAST_NAMES]
+        self.rng.shuffle(names)
+        employees, number = [], 0
+        for position, count, contract, basis, low, high, zone in POSITIONS:
+            for _ in range(count):
+                pool = all_plots if zone == 'any' else by_zone.get(zone) if zone else None
+                number += 1
+                days = None
+                if basis == 'daily':
+                    days = self.rng.randint(18, 25)
+                employees.append(Employee(
+                    id=uuid.uuid4(), farm=self.farm, full_name=names[number], position=position, contract_type=contract,
+                    pay_basis=basis, pay_rate=self._round(self.rng.uniform(low, high), 500 if basis == 'monthly' else 100),
+                    days_per_month=days, plot=pool[number % len(pool)] if pool else None,
+                    hire_date=self._ago(self.rng.randint(1200, 2400) if contract == 'cdi' else self.rng.randint(60, 1000)),
+                    # Quelques départs : ils restent dans l'historique
+                    is_active=not (contract in ('saisonnier', 'journalier') and number % 17 == 0),
+                    phone=f"+22177{1_000_000 + number * 137:07d}"))
+        # Un journalier sans nombre de jours : son coût mensuel s'affiche « non calculable »
+        next(e for e in reversed(employees) if e.pay_basis == 'daily' and e.is_active).days_per_month = None
+        Employee.objects.bulk_create(employees)
+        return employees
+
+    def _payroll(self, employees):
+        """Salaires versés à la fin de chacun des mois écoulés."""
+        month_ends, cursor = [], self.today.replace(day=1) - datetime.timedelta(days=1)
+        for _ in range(YEARS * 12 - 1):
+            month_ends.append(cursor)
+            cursor = cursor.replace(day=1) - datetime.timedelta(days=1)
+        payments, txs = [], []
+        for index, month_end in enumerate(month_ends):
+            label = f"{MONTHS[month_end.month - 1]} {month_end.year}"
+            for e in employees:
+                if e.hire_date > month_end or (not e.is_active and index < 4):
+                    continue
+                # Les saisonniers ne travaillent pas en saison creuse
+                if e.contract_type == 'saisonnier' and month_end.month in (2, 3, 4, 5):
+                    continue
+                worked = None
+                amount = e.pay_rate
+                if e.pay_basis == 'daily':
+                    worked = max(8, (e.days_per_month or 20) - self.rng.randint(0, 4))
+                    amount = e.pay_rate * worked
+                tx = Transaction(id=uuid.uuid4(), user=self.user, transaction_type='expense', amount=amount,
+                                 date=month_end, description=f"Salaire {e.full_name} ({label})", category='main_oeuvre')
+                txs.append(tx)
+                payments.append(PayrollPayment(farm=self.farm, employee=e, date=month_end, period_label=label,
+                                               days_worked=worked, amount=amount, transaction=tx))
+        Transaction.objects.bulk_create(txs, batch_size=500)
+        PayrollPayment.objects.bulk_create(payments, batch_size=500)
+        return len(payments)
+
+    def _equipment(self):
+        items, records, txs = [], [], []
+        number = 0
+        for name, kind, count, low, high in EQUIPMENT_KINDS:
+            for n in range(1, count + 1):
+                number += 1
+                condition = 'panne' if number % 13 == 0 else 'moyen' if number % 4 == 0 else 'bon'
+                bought = self.rng.randint(400, 2200)
+                if number % 9 == 0:
+                    upcoming = -self.rng.randint(3, 30)  # en retard
+                elif number % 3 == 0:
+                    upcoming = self.rng.randint(4, 28)
+                else:
+                    upcoming = self.rng.randint(35, 150)
+                item = Equipment(
+                    id=uuid.uuid4(), farm=self.farm, name=f"{name} n° {n}", equipment_type=kind, condition=condition,
+                    purchase_date=self._ago(bought), purchase_price=self._round(self.rng.uniform(low, high), 50_000),
+                    next_maintenance_date=self.today + datetime.timedelta(days=upcoming))
+                items.append(item)
+                day = self.rng.randint(10, 90)
+                while day < min(bought, YEARS * 365):
+                    cost = self._round(self.rng.uniform(35_000, max(60_000, low * 0.025)), 500)
+                    label = self.rng.choice(MAINTENANCE_LABELS)
+                    tx = Transaction(id=uuid.uuid4(), user=self.user, transaction_type='expense', amount=cost,
+                                     date=self._ago(day), category='materiel',
+                                     description=f"Entretien {item.name} : {label}")
+                    txs.append(tx)
+                    records.append(MaintenanceRecord(farm=self.farm, equipment=item, date=self._ago(day),
+                                                     description=label, cost=cost, transaction=tx))
+                    day += self.rng.randint(110, 210)
+        Equipment.objects.bulk_create(items)
+        Transaction.objects.bulk_create(txs, batch_size=500)
+        MaintenanceRecord.objects.bulk_create(records, batch_size=500)
+        return len(items)
+
+    def _general_expenses(self):
+        txs = []
+        for month in range(YEARS * 12):
+            for i, (label, amount, category) in enumerate(MONTHLY_EXPENSES):
+                day = self._ago(month * 30 + 2 + i * 5)
+                txs.append(Transaction(user=self.user, transaction_type='expense',
+                                       amount=self._round(self._around(amount, 0.25), 1000), date=day,
+                                       description=label, category=category))
+        Transaction.objects.bulk_create(txs, batch_size=500)
+
+    def _stock(self):
+        for name, quantity, unit, alert in STOCK:
+            StockItem.objects.create(user=self.user, name=name, quantity=quantity, unit=unit, alert_status=alert)

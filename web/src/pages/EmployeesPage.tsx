@@ -3,6 +3,7 @@ import { AlertCircle, Banknote, LandPlot, Pencil, Plus, Trash2, UserCheck, UserX
 import { api, errorMessage } from '../core/api';
 import { useApi } from '../core/useApi';
 import FilterBar from '../components/FilterBar';
+import { Pager, SearchBox, useList } from '../components/paging';
 import { useFilterQuery, usePeriod } from '../core/period';
 import { CONTRACT_OPTIONS, Employee, Overview, PAY_BASIS_OPTIONS, PayrollPayment, Plot } from '../core/enterprise';
 import { date, fcfa, num } from '../core/format';
@@ -17,7 +18,7 @@ export default function EmployeesPage() {
   const { period, scope } = usePeriod();
   const query = useFilterQuery(['plot']);
   const employees = useApi<Employee[]>('/enterprise/employees/');
-  const payroll = useApi<PayrollPayment[]>('/enterprise/payroll/');
+  const payroll = useApi<PayrollPayment[]>('/enterprise/payroll/', { start: period.start, end: period.end });
   const plots = useApi<Plot[]>('/enterprise/plots/');
   const overview = useApi<Overview>('/enterprise/overview/', query);
   const [showInactive, setShowInactive] = useState(false);
@@ -34,6 +35,8 @@ export default function EmployeesPage() {
     const ids = scope.plot ? new Set((employees.data || []).filter((e) => e.plot === scope.plot).map((e) => e.id)) : null;
     return (payroll.data || []).filter((p) => inPeriod(p.date, period) && (!ids || ids.has(p.employee)));
   }, [payroll.data, employees.data, period, scope.plot]);
+  const team = useList(visible, (e) => `${e.full_name} ${e.position} ${e.contract_type_label} ${e.plot_name || ''}`);
+  const pay = useList(payments, (p) => `${p.employee_name} ${p.period_label}`);
   const error = employees.error || payroll.error || overview.error;
   const loading = !employees.data || !payroll.data || !overview.data;
 
@@ -70,6 +73,7 @@ export default function EmployeesPage() {
           <section className="card">
             <header className="card-section-head">
               <div><h2>L'équipe</h2><p className="muted small">Coût mensuel prévu selon le contrat, en FCFA.</p></div>
+              <SearchBox list={team} label="Chercher un nom, un poste, une parcelle…" />
               <label className="check" style={{ padding: '6px 10px' }}>
                 <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
                 <span>Afficher les anciens employés ({list.filter((e) => !e.is_active).length})</span>
@@ -82,7 +86,7 @@ export default function EmployeesPage() {
                   <th style={{ textAlign: 'right' }}>Coût mensuel</th><th>Parcelle</th><th>Embauche</th><th><span className="sr-only">Actions</span></th>
                 </tr></thead>
                 <tbody>
-                  {visible.map((e) => (
+                  {team.rows.map((e) => (
                     <tr key={e.id} className={e.is_active ? '' : 'inactive'}>
                       <td><strong>{e.full_name}</strong><div className="muted small">{e.position}{e.phone ? ` · ${e.phone}` : ''}</div></td>
                       <td><span className="badge badge-green">{e.contract_type_label}</span>{!e.is_active && <> <span className="badge badge-muted">Inactif</span></>}</td>
@@ -110,6 +114,7 @@ export default function EmployeesPage() {
                 </tbody>
               </table>
             </div>
+            <Pager list={team} />
           </section>
 
           <div className="grid-2-1">
@@ -118,11 +123,13 @@ export default function EmployeesPage() {
                 <div><h2>Paiements de la période</h2><p className="muted small">{payments.length} paiement(s) · {fcfa(payments.reduce((s, p) => s + Number(p.amount), 0))}</p></div>
               </header>
               {payments.length ? (
-                <div className="table-wrap" style={{ maxHeight: 460, overflowY: 'auto' }}>
+                <>
+                <div className="toolbar"><SearchBox list={pay} label="Chercher un employé ou un mois…" /></div>
+                <div className="table-wrap">
                   <table className="table">
                     <thead><tr><th>Date</th><th>Employé</th><th>Période payée</th><th style={{ textAlign: 'right' }}>Jours</th><th style={{ textAlign: 'right' }}>Montant</th><th><span className="sr-only">Actions</span></th></tr></thead>
                     <tbody>
-                      {payments.map((p) => (
+                      {pay.rows.map((p) => (
                         <tr key={p.id}>
                           <td>{date(p.date)}</td>
                           <td><strong>{p.employee_name}</strong>{p.note && <div className="muted small">{p.note}</div>}</td>
@@ -135,6 +142,8 @@ export default function EmployeesPage() {
                     </tbody>
                   </table>
                 </div>
+                <Pager list={pay} />
+                </>
               ) : (
                 <EmptyState icon={<Wallet size={24} />} title="Aucun paiement sur la période">
                   Enregistrez les salaires versés : ils comptent automatiquement dans vos dépenses.

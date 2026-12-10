@@ -45,6 +45,14 @@ def parse_period(params, today=None):
     return start, end
 
 
+def filter_by_dates(queryset, params):
+    """Filtre facultatif ``start``/``end`` sur le champ ``date`` d'une liste."""
+    if not (params.get('start') or params.get('end')):
+        return queryset
+    start, end = parse_period(params)
+    return queryset.filter(date__gte=start, date__lte=end)
+
+
 def parse_scope(farm, params):
     """Filtres facultatifs ``plot`` et ``crop`` : un identifiant étranger à l'exploitation est refusé."""
     found = {}
@@ -148,7 +156,9 @@ class PayrollPaymentViewSet(_FarmScopedViewSet):
     def get_queryset(self):
         qs = super().get_queryset().select_related('employee')
         employee = self.request.query_params.get('employee')
-        return qs.filter(employee_id=employee) if employee else qs
+        if employee:
+            qs = qs.filter(employee_id=employee)
+        return filter_by_dates(qs, self.request.query_params) if self.action == 'list' else qs
 
 
 class EquipmentViewSet(_FarmScopedViewSet):
@@ -166,7 +176,9 @@ class MaintenanceRecordViewSet(_FarmScopedViewSet):
     def get_queryset(self):
         qs = super().get_queryset().select_related('equipment')
         equipment = self.request.query_params.get('equipment')
-        return qs.filter(equipment_id=equipment) if equipment else qs
+        if equipment:
+            qs = qs.filter(equipment_id=equipment)
+        return filter_by_dates(qs, self.request.query_params) if self.action == 'list' else qs
 
 
 class OverviewView(views.APIView):

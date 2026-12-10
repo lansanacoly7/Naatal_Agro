@@ -116,13 +116,13 @@ function Dashboard({ o }: { o: Overview }) {
       </div>
 
       <div className="grid-1-1">
-        <ChartCard title="Bénéfice par hectare et par parcelle" subtitle="Revenus moins coûts des cultures rattachées, en FCFA/ha"
+        <ChartCard title="Bénéfice par hectare et par parcelle" subtitle="Les 10 meilleures parcelles, en FCFA/ha"
           action={<Link className="btn btn-ghost btn-sm" to="/parcelles">Parcelles <ArrowRight size={15} /></Link>}
           table={<DataTable columns={[{ key: 'p', label: 'Parcelle' }, { key: 'a', label: 'Surface', align: 'right' }, { key: 'b', label: 'Bénéfice', align: 'right' }, { key: 'h', label: 'Bénéfice/ha', align: 'right' }]}
             rows={o.plots.map((p) => ({ p: p.name, a: num(p.area_ha, 'ha'), b: fcfa(p.profit), h: fcfa(p.profit_per_ha) }))} />}>
           {o.plots.length ? (
             <>
-              <RankedBars format={(v) => `${fcfa(v)}/ha`} rows={plotsKnown.map((p) => ({ label: p.name, value: p.profit_per_ha as number, note: `${num(p.area_ha)} ha` }))} />
+              <RankedBars format={(v) => `${fcfa(v)}/ha`} rows={[...plotsKnown].sort((a, b) => (b.profit_per_ha as number) - (a.profit_per_ha as number)).slice(0, 10).map((p) => ({ label: p.name, value: p.profit_per_ha as number, note: `${num(p.area_ha)} ha` }))} />
               {plotsUnknown.length > 0 && (
                 <p className="muted small" style={{ marginTop: 12 }}>
                   Non calculable (aucune culture rattachée) : {plotsUnknown.map((p) => p.name).join(', ')}.
@@ -177,7 +177,7 @@ function UpcomingCard({ o }: { o: Overview }) {
       <header className="chart-head"><div><h2>Dans les 30 prochains jours</h2><p className="muted small">Récoltes prévues et entretiens programmés</p></div></header>
       {items.length ? (
         <ul className="timeline">
-          {items.map((i) => (
+          {items.slice(0, 8).map((i) => (
             <li key={i.key}>
               <span className="tl-icon">{i.icon}</span>
               <div className="tl-text"><strong>{i.title}</strong><span className="muted small">{i.sub}</span></div>
