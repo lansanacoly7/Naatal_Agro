@@ -14,6 +14,7 @@ import EquipmentPage from './pages/EquipmentPage';
 import FinancesPage from './pages/FinancesPage';
 import ReportsPage from './pages/ReportsPage';
 import ProfilePage from './pages/ProfilePage';
+import AssistantPage from './pages/AssistantPage';
 import { PeriodProvider } from './core/period';
 import { ALL_ITEMS } from './routes';
 
@@ -27,6 +28,7 @@ const PAGES: Record<string, JSX.Element> = {
   '/finances': <FinancesPage />,
   '/rapports': <ReportsPage />,
   '/profil': <ProfilePage />,
+  '/assistant': <AssistantPage />,
 };
 
 function Gate() {
