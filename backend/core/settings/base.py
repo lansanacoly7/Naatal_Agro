@@ -103,6 +103,7 @@ INSTALLED_APPS = [
     "apps.inventory",
     "apps.finances",
     "apps.privacy",
+    "apps.enterprise",
 ]
 
 MIDDLEWARE = [

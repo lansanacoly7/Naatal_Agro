@@ -1,0 +1,238 @@
+"""
+Espace « Grandes exploitations » : exploitation, parcelles, employés et matériel.
+
+Comptabilité : il n'y a qu'une seule comptabilité, celle de ``finances.Transaction``. Un versement de salaire
+(``PayrollPayment``) et un entretien de matériel (``MaintenanceRecord``) créent chacun UNE dépense liée, mise à jour
+avec lui et supprimée avec lui (même principe que ``agriculture.Activity.sync_transaction``). Les indicateurs de
+dépenses lisent toujours les transactions ; les tableaux « paie » et « entretien » lisent ces enregistrements : un
+montant n'est donc jamais compté deux fois dans un même total.
+"""
+import uuid
+
+from django.conf import settings
+from django.db import models, transaction
+
+
+class Farm(models.Model):
+    """Une exploitation par compte (le propriétaire est l'utilisateur connecté)."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='farm')
+    name = models.CharField(max_length=160)
+    region = models.CharField(max_length=120, blank=True, default='')
+    total_area_ha = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True,
+        help_text="Surface totale déclarée (ha). Si vide, on utilise la somme des parcelles.")
+    is_demo = models.BooleanField(
+        default=False, editable=False,
+        help_text="Exploitation fictive créée par setup_enterprise_demo : l'interface l'annonce comme démonstration.")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+
+class Plot(models.Model):
+    SOIL_CHOICES = [
+        ('dior', 'Dior (sableux)'),
+        ('deck', 'Deck (argileux)'),
+        ('deck_dior', 'Deck-dior'),
+        ('argilo_limoneux', 'Argilo-limoneux'),
+        ('lateritique', 'Latéritique'),
+        ('sale', 'Salé (tann)'),
+        ('autre', 'Autre'),
+        ('inconnu', 'Non renseigné'),
+    ]
+    IRRIGATION_CHOICES = [
+        ('pluvial', 'Pluvial (sans irrigation)'),
+        ('goutte_a_goutte', 'Goutte-à-goutte'),
+        ('aspersion', 'Aspersion'),
+        ('gravitaire', 'Gravitaire (submersion)'),
+        ('manuel', 'Arrosage manuel'),
+        ('autre', 'Autre'),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='plots')
+    name = models.CharField(max_length=120)
+    area_ha = models.DecimalField(max_digits=10, decimal_places=2)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    soil_type = models.CharField(max_length=30, choices=SOIL_CHOICES, default='inconnu')
+    irrigation = models.CharField(max_length=30, choices=IRRIGATION_CHOICES, default='pluvial')
+    crops = models.ManyToManyField('agriculture.Crop', blank=True, related_name='enterprise_plots')
+    notes = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+        constraints = [models.UniqueConstraint(fields=['farm', 'name'], name='enterprise_plot_unique_name')]
+
+    def __str__(self):
+        return f"{self.name} ({self.area_ha} ha)"
+
+
+class Employee(models.Model):
+    CONTRACT_CHOICES = [
+        ('cdi', 'CDI'),
+        ('cdd', 'CDD'),
+        ('saisonnier', 'Saisonnier'),
+        ('journalier', 'Journalier'),
+        ('stagiaire', 'Stagiaire'),
+    ]
+    PAY_BASIS_CHOICES = [
+        ('monthly', 'Salaire mensuel'),
+        ('daily', 'Paie à la journée'),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='employees')
+    full_name = models.CharField(max_length=160)
+    position = models.CharField(max_length=120, help_text="Poste : chef de culture, ouvrier, tractoriste…")
+    phone = models.CharField(max_length=20, blank=True, default='')
+    contract_type = models.CharField(max_length=20, choices=CONTRACT_CHOICES)
+    pay_basis = models.CharField(max_length=10, choices=PAY_BASIS_CHOICES, default='monthly')
+    pay_rate = models.DecimalField(max_digits=12, decimal_places=2, help_text="Montant en FCFA (par mois ou par jour)")
+    days_per_month = models.PositiveSmallIntegerField(
+        null=True, blank=True,
+        help_text="Jours travaillés par mois (paie à la journée). Sans cette valeur, le coût mensuel n'est pas calculable.")
+    hire_date = models.DateField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    plot = models.ForeignKey(Plot, null=True, blank=True, on_delete=models.SET_NULL, related_name='employees')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['full_name']
+
+    @property
+    def monthly_cost(self):
+        """Coût mensuel prévu en FCFA, ou ``None`` quand il n'est pas calculable (journalier sans nombre de jours)."""
+        if self.pay_basis == 'monthly':
+            return self.pay_rate
+        if self.days_per_month:
+            return self.pay_rate * self.days_per_month
+        return None
+
+    def __str__(self):
+        return f"{self.full_name} — {self.position}"
+
+
+class _SyncedExpense(models.Model):
+    """Base commune : un enregistrement qui porte une dépense ``finances.Transaction`` liée."""
+    expense_category = 'autre'
+
+    transaction = models.OneToOneField(
+        'finances.Transaction', null=True, blank=True, on_delete=models.SET_NULL, related_name='+', editable=False)
+
+    class Meta:
+        abstract = True
+
+    def expense_description(self):  # pragma: no cover - redéfini
+        raise NotImplementedError
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            self.sync_transaction()
+
+    def sync_transaction(self):
+        from apps.finances.models import Transaction
+        values = {
+            'user': self.farm.owner,
+            'transaction_type': 'expense',
+            'amount': self.amount_for_expense(),
+            'date': self.date,
+            'description': self.expense_description()[:255],
+            'category': self.expense_category,
+        }
+        if self.transaction_id and Transaction.objects.filter(pk=self.transaction_id).exists():
+            Transaction.objects.filter(pk=self.transaction_id).update(**values)
+            return
+        tx = Transaction.objects.create(**values)
+        type(self).objects.filter(pk=self.pk).update(transaction=tx)
+        self.transaction = tx
+
+
+class PayrollPayment(_SyncedExpense):
+    """Un salaire réellement versé : il devient une dépense « Main-d'œuvre »."""
+    expense_category = 'main_oeuvre'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='payroll_payments')
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='payments')
+    date = models.DateField()
+    period_label = models.CharField(max_length=60, blank=True, default='', help_text="Ex. : novembre 2026")
+    days_worked = models.PositiveSmallIntegerField(null=True, blank=True)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    note = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-date', '-created_at']
+
+    def amount_for_expense(self):
+        return self.amount
+
+    def expense_description(self):
+        period = f" ({self.period_label})" if self.period_label else ''
+        return f"Salaire {self.employee.full_name}{period}"
+
+
+class Equipment(models.Model):
+    TYPE_CHOICES = [
+        ('tracteur', 'Tracteur'),
+        ('motoculteur', 'Motoculteur'),
+        ('pompe', "Pompe / motopompe"),
+        ('irrigation', "Équipement d'irrigation"),
+        ('pulverisateur', 'Pulvérisateur'),
+        ('remorque', 'Remorque / charrette'),
+        ('vehicule', 'Véhicule'),
+        ('batteuse', 'Batteuse / décortiqueuse'),
+        ('outil', 'Outil manuel'),
+        ('autre', 'Autre'),
+    ]
+    CONDITION_CHOICES = [
+        ('bon', 'Bon état'),
+        ('moyen', 'État moyen'),
+        ('panne', 'En panne'),
+        ('hors_service', 'Hors service'),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='equipment')
+    name = models.CharField(max_length=160)
+    equipment_type = models.CharField(max_length=20, choices=TYPE_CHOICES)
+    condition = models.CharField(max_length=20, choices=CONDITION_CHOICES, default='bon')
+    purchase_date = models.DateField(null=True, blank=True)
+    purchase_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    next_maintenance_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class MaintenanceRecord(_SyncedExpense):
+    """Un entretien ou une réparation payée : il devient une dépense « Matériel et outillage »."""
+    expense_category = 'materiel'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='maintenance_records')
+    equipment = models.ForeignKey(Equipment, on_delete=models.CASCADE, related_name='maintenance_records')
+    date = models.DateField()
+    description = models.CharField(max_length=255)
+    cost = models.DecimalField(max_digits=12, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-date', '-created_at']
+
+    def amount_for_expense(self):
+        return self.cost
+
+    def expense_description(self):
+        return f"Entretien {self.equipment.name} : {self.description}"
