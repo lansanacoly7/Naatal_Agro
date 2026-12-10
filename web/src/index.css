@@ -334,9 +334,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .plain { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--text-2); }
 .textarea { height: auto; padding: 10px 14px; resize: vertical; }
 
-/* ---------- Barre de filtres (toujours visible) ---------- */
+/* ---------- Barre de filtres (défile avec la page) ---------- */
 .filterbar {
-  position: sticky; top: var(--topbar-h); z-index: 25; display: grid; gap: 10px; margin: -8px 0 22px; padding: 14px 16px;
+  display: grid; gap: 10px; margin: -8px 0 22px; padding: 14px 16px;
   background: var(--surface); border: 2px solid color-mix(in srgb, var(--primary) 45%, transparent); border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
 }
@@ -359,7 +359,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .filter-summary { font-size: 0.85rem; color: var(--text-2); border-top: 1px dashed var(--border); padding-top: 8px; }
 .filter-summary strong { color: var(--text); }
 @media (max-width: 760px) {
-  .filterbar { position: static; }
   .filter-title { min-width: 100%; }
   .pill { height: 36px; padding: 0 12px; font-size: 0.84rem; }
   .filter-select, .filter-select select { width: 100%; max-width: none; }
@@ -587,3 +586,8 @@ img.avatar { border-radius: 50%; flex-shrink: 0; }
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding: 12px 20px 16px; }
 @media (max-width: 640px) { .search { min-width: 100%; } }
 
+
+/* Carte : groupe de parcelles voisines */
+.plot-cluster { display: grid; place-items: center; border-radius: 50%; background: var(--series-revenue); border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(46, 125, 50, 0.25), 0 2px 8px rgba(0, 0, 0, 0.35); color: #fff; font-weight: 700; font-size: 16px; cursor: pointer; }
+.plot-cluster-loss { border-color: var(--series-loss); }
+.plot-cluster-selected { box-shadow: 0 0 0 6px rgba(232, 135, 30, 0.75), 0 2px 8px rgba(0, 0, 0, 0.35); }

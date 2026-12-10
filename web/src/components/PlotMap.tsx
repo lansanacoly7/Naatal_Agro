@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
-import { CircleMarker, MapContainer, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import { useEffect, useState } from 'react';
+import { CircleMarker, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { PlotFigures } from '../core/enterprise';
 
@@ -22,21 +23,63 @@ function FitBounds({ points }: { points: [number, number][] }) {
   return null;
 }
 
-/** Carte des parcelles (Leaflet + OpenStreetMap). Couleur = bénéfice, perte ou non calculable. */
-export function PlotMap({ plots, selectedId, onSelect, theme }: {
-  plots: PlotFigures[]; selectedId: string | null; onSelect: (id: string) => void; theme: string;
+const CLUSTER_PIXELS = 70;   // deux parcelles plus proches que cela à l'écran sont regroupées
+const DETAIL_ZOOM = 15;      // à partir de ce zoom, chaque parcelle est montrée
+
+/** Regroupe les parcelles voisines à ce niveau de zoom. */
+function groupPlots(map: L.Map, plots: PlotFigures[], zoom: number) {
+  const groups: { center: L.Point; plots: PlotFigures[] }[] = [];
+  for (const plot of plots) {
+    const point = map.project([plot.latitude as number, plot.longitude as number], zoom);
+    const near = zoom < DETAIL_ZOOM ? groups.find((g) => g.center.distanceTo(point) < CLUSTER_PIXELS) : undefined;
+    if (!near) {
+      groups.push({ center: point, plots: [plot] });
+      continue;
+    }
+    const n = near.plots.length;
+    near.center = L.point((near.center.x * n + point.x) / (n + 1), (near.center.y * n + point.y) / (n + 1));
+    near.plots.push(plot);
+  }
+  return groups;
+}
+
+function PlotLayer({ plots, selectedId, onSelect, colors }: {
+  plots: PlotFigures[]; selectedId: string | null; onSelect: (id: string) => void;
+  colors: { gain: string; loss: string; none: string };
 }) {
-  const located = plots.filter((p) => p.latitude !== null && p.longitude !== null);
-  const points = located.map((p) => [p.latitude as number, p.longitude as number] as [number, number]);
-  const maxArea = Math.max(...located.map((p) => p.area_ha), 1);
-  const colors = { gain: cssVar('--series-revenue'), loss: cssVar('--series-loss'), none: cssVar('--muted') };
-  void theme; // relit les couleurs au changement de thème
+  const map = useMap();
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+  const maxArea = Math.max(...plots.map((p) => p.area_ha), 1);
 
   return (
-    <MapContainer center={SENEGAL} zoom={7} scrollWheelZoom className="plot-map">
-      <TileLayer url={OSM_URL} attribution={OSM_ATTRIBUTION} />
-      <FitBounds points={points} />
-      {located.map((p) => {
+    <>
+      {groupPlots(map, plots, zoom).map((group) => {
+        if (group.plots.length > 1) {
+          const count = group.plots.length;
+          const area = group.plots.reduce((sum, p) => sum + p.area_ha, 0);
+          const losses = group.plots.filter((p) => p.profit !== null && p.profit < 0).length;
+          const size = Math.min(40 + count, 64);
+          const holdsSelected = group.plots.some((p) => p.id === selectedId);
+          const bounds = L.latLngBounds(group.plots.map((p) => [p.latitude as number, p.longitude as number]));
+          const zoomIn = () => map.setView(bounds.getCenter(),
+            Math.min(DETAIL_ZOOM, Math.max(map.getBoundsZoom(bounds, false, L.point(80, 80)), map.getZoom() + 1)));
+          return (
+            <Marker key={`group-${group.plots[0].id}-${count}-${holdsSelected}`} position={map.unproject(group.center, zoom)}
+              icon={L.divIcon({
+                className: ['plot-cluster', losses && 'plot-cluster-loss', holdsSelected && 'plot-cluster-selected'].filter(Boolean).join(' '),
+                html: `<span>${count}</span>`, iconSize: [size, size],
+              })}
+              eventHandlers={{ click: zoomIn }}>
+              <Tooltip direction="top" offset={[0, -size / 2]}>
+                <strong>{count} parcelles</strong><br />{area.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} ha
+                {losses > 0 && <><br />{losses} en perte</>}
+                <br />Cliquez pour zoomer
+              </Tooltip>
+            </Marker>
+          );
+        }
+        const p = group.plots[0];
         const color = p.profit === null ? colors.none : p.profit < 0 ? colors.loss : colors.gain;
         const selected = p.id === selectedId;
         return (
@@ -50,6 +93,24 @@ export function PlotMap({ plots, selectedId, onSelect, theme }: {
           </CircleMarker>
         );
       })}
+    </>
+  );
+}
+
+/** Carte des parcelles (Leaflet + OpenStreetMap). Couleur = bénéfice, perte ou non calculable. */
+export function PlotMap({ plots, selectedId, onSelect, theme }: {
+  plots: PlotFigures[]; selectedId: string | null; onSelect: (id: string) => void; theme: string;
+}) {
+  const located = plots.filter((p) => p.latitude !== null && p.longitude !== null);
+  const points = located.map((p) => [p.latitude as number, p.longitude as number] as [number, number]);
+  const colors = { gain: cssVar('--series-revenue'), loss: cssVar('--series-loss'), none: cssVar('--muted') };
+  void theme; // relit les couleurs au changement de thème
+
+  return (
+    <MapContainer center={SENEGAL} zoom={7} scrollWheelZoom className="plot-map">
+      <TileLayer url={OSM_URL} attribution={OSM_ATTRIBUTION} />
+      <PlotLayer plots={located} selectedId={selectedId} onSelect={onSelect} colors={colors} />
+      <FitBounds points={points} />
     </MapContainer>
   );
 }
