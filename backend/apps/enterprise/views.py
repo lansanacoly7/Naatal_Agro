@@ -1,6 +1,5 @@
 import csv
 import datetime
-import json
 import uuid
 
 from django.core.exceptions import ObjectDoesNotExist
@@ -8,11 +7,8 @@ from django.http import HttpResponse
 from rest_framework import permissions, status, views, viewsets
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 
 from apps.agriculture.models import Crop
-from apps.ai_assistant import llm
-from apps.ai_assistant.prompt_safety import guard_output, sanitize_context, security_rules, wrap_untrusted
 
 from . import services
 from .models import Employee, Equipment, Farm, MaintenanceRecord, PayrollPayment, Plot, UserPreference
@@ -286,87 +282,3 @@ class ReportView(views.APIView):
             return report_csv(data, sections, farm)
         data['sections'] = sections
         return Response(data)
-
-
-# ----------------------------------------------------------------------------------------------------------------
-# Assistant IA de l'exploitation
-# ----------------------------------------------------------------------------------------------------------------
-AI_SYSTEM = """Tu es l'analyste agricole de Naatal Agro pour une grande exploitation au Sénégal.
-Tu réponds en français simple et précis, montants en FCFA.
-
-RÈGLES DE FIABILITÉ :
-- Tu t'appuies UNIQUEMENT sur les indicateurs fournis dans <donnees_exploitant>. Ils concernent cette seule exploitation.
-- Chaque fois que tu utilises un chiffre, cite-le tel qu'il apparaît (valeur et nom de l'indicateur).
-- La valeur null signifie « non calculable » : dis-le, n'invente jamais de valeur et n'affirme rien qui ne découle pas des données.
-- Si la question dépasse les données disponibles, dis clairement que tu ne sais pas et indique quelle donnée saisir pour y répondre.
-- Tu peux proposer des actions concrètes, en précisant qu'il s'agit de recommandations.
-- Termine par une ligne « Chiffres utilisés : … » listant les indicateurs cités.
-
-{security}"""
-
-AI_UNAVAILABLE = {
-    llm.NOT_CONFIGURED: "L'assistant IA n'est pas configuré sur ce serveur. Aucune réponse n'a été générée.",
-    llm.DAILY_LIMIT: "Vous avez atteint la limite quotidienne de questions à l'assistant IA. Réessayez demain.",
-}
-AI_DEFAULT_UNAVAILABLE = ("L'assistant IA est indisponible pour le moment. Aucune réponse n'a été inventée : "
-                          "réessayez dans quelques minutes. Vos indicateurs restent consultables.")
-
-
-def ai_context(data):
-    """Version compacte des indicateurs (cette exploitation uniquement), pour le prompt."""
-    return {
-        'exploitation': data['farm'],
-        'periode': data['period'],
-        'surface_ha': data['area_ha'],
-        'nombre_parcelles': data['plots_count'],
-        'finances': data['finance'],
-        'evolution_mensuelle': data['monthly'],
-        'depenses_par_categorie': data['expenses_by_category'],
-        'parcelles': [{k: p[k] for k in ('name', 'area_ha', 'soil_type', 'irrigation', 'revenue', 'costs', 'profit',
-                                        'profit_per_ha', 'harvest', 'employees_count')}
-                      | {'cultures': [c['name'] for c in p['crops']]} for p in data['plots']],
-        'cultures': [{k: c[k] for k in ('name', 'status', 'area_ha', 'planting_date', 'expected_harvest_date',
-                                       'progress_pct', 'revenue', 'costs', 'profit', 'profit_per_ha', 'harvest')}
-                     for c in data['crops']],
-        'employes': data['workforce'],
-        'materiel': data['equipment'],
-        'stock': data['stock']['items'],
-        'recoltes_30_jours': data['upcoming_harvests'],
-        'alertes': [a['message'] for a in data['alerts']],
-    }
-
-
-class EnterpriseAIView(views.APIView):
-    permission_classes = [permissions.IsAuthenticated]
-    throttle_classes = [ScopedRateThrottle]
-    throttle_scope = 'ai'
-
-    def post(self, request):
-        question = str(request.data.get('question', '')).strip()
-        if not question:
-            raise ValidationError({'question': "Posez une question."})
-        if len(question) > 1500:
-            raise ValidationError({'question': "Question trop longue (1 500 caractères au maximum)."})
-        farm = get_farm(request.user)
-        start, end = parse_period(request.data if isinstance(request.data, dict) else {})
-        data = services.overview(farm, start, end)
-        context = json.dumps(sanitize_context(ai_context(data)), ensure_ascii=False, default=str)
-        prompt = (f"<donnees_exploitant>\n{context}\n</donnees_exploitant>\n\n"
-                  f"{wrap_untrusted('question_producteur', question, 1500)}")
-        result = llm.generate(
-            llm.LLMRequest(system=AI_SYSTEM.format(security=security_rules()), prompt=prompt,
-                           max_tokens=1200, temperature=0.2, feature='chat'),
-            user=request.user)
-        if not result.ok:
-            return Response({
-                'available': False,
-                'reason': result.reason,
-                'message': AI_UNAVAILABLE.get(result.reason, AI_DEFAULT_UNAVAILABLE),
-            }, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-        guarded = guard_output(result.text)
-        return Response({
-            'available': True,
-            'answer': guarded.text,
-            'period': data['period'],
-            'provider': result.provider,
-        })

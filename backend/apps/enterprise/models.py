@@ -257,3 +257,85 @@ class UserPreference(models.Model):
 
     def __str__(self):
         return f"Préférences de {self.user}"
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Assistant IA du site web
+# ----------------------------------------------------------------------------------------------------------------
+class Conversation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='conversations')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='web_conversations')
+    title = models.CharField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return self.title
+
+
+class ChatMessage(models.Model):
+    ROLE_CHOICES = [('user', 'Utilisateur'), ('assistant', 'Assistant')]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name='messages')
+    role = models.CharField(max_length=10, choices=ROLE_CHOICES)
+    content = models.TextField()
+    sources = models.JSONField(default=list, blank=True)
+    charts = models.JSONField(default=list, blank=True)
+    links = models.JSONField(default=list, blank=True)
+    position = models.PositiveIntegerField(help_text="Ordre dans la conversation (deux messages peuvent avoir la même heure)")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['position']
+
+
+class AssistantAction(models.Model):
+    """
+    Une écriture PROPOSÉE par l'assistant. Rien n'est modifié tant que l'utilisateur n'a pas confirmé ; les valeurs
+    ont été vérifiées à la proposition et le sont de nouveau à la confirmation.
+    """
+    STATUS_CHOICES = [('pending', 'À confirmer'), ('done', 'Enregistrée'), ('cancelled', 'Annulée')]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    message = models.ForeignKey(ChatMessage, on_delete=models.CASCADE, related_name='actions')
+    kind = models.CharField(max_length=40)
+    params = models.JSONField(default=dict)
+    title = models.CharField(max_length=200)
+    details = models.JSONField(default=list, help_text="Liste de {label, value} montrée avant confirmation")
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
+    result = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+
+class FarmDocument(models.Model):
+    """Document importé (facture, contrat, analyse de sol…). Seul son texte est conservé, pour la recherche."""
+    KIND_CHOICES = [
+        ('facture', 'Facture'),
+        ('contrat', 'Contrat'),
+        ('analyse_sol', 'Analyse de sol'),
+        ('rapport', 'Rapport'),
+        ('autre', 'Autre document'),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='documents')
+    title = models.CharField(max_length=160)
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default='autre')
+    filename = models.CharField(max_length=200)
+    text = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.title

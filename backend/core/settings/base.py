@@ -23,6 +23,11 @@ GROQ_MODEL = os.getenv('GROQ_MODEL', 'qwen/qwen3.8-27b')
 GEMINI_API_KEY = os.getenv('API_KEY_GEMINI') or os.getenv('GEMINI_API_KEY')
 GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.5-flash')
 GROQ_VISION_MODEL = os.getenv('GROQ_VISION_MODEL', GROQ_MODEL)
+# Assistant du site web des grandes exploitations : SES clés Groq (« cle1,cle2 », bascule automatique), distinctes de
+# celles de l'application mobile, et ses modèles par ordre de préférence
+ENTERPRISE_GROQ_API_KEYS = [k.strip() for k in os.getenv('ENTERPRISE_GROQ_API_KEYS', '').split(',') if k.strip()]
+ENTERPRISE_GROQ_MODELS = [m.strip() for m in os.getenv(
+    'ENTERPRISE_GROQ_MODELS', f'{GROQ_MODEL},openai/gpt-oss-120b,openai/gpt-oss-20b').split(',') if m.strip()]
 # Plusieurs clés Gemini possibles (rotation automatique quand l'une atteint son quota) : GEMINI_API_KEYS="cle1,cle2"
 
 
@@ -220,6 +225,7 @@ REST_FRAMEWORK = {
         # Limites dédiées (vues avec throttle_scope)
         'auth': '10/minute',
         'ai': '60/hour',
+        'ai_web': '150/hour',  # assistant du site web (ses propres clés)
         # Itinéraires : chaque appel interroge un service externe (public, donc limité par adresse)
         'route': '30/minute',
         # Transcription en direct : un morceau toutes les ~2 secondes pendant que la personne parle
@@ -288,12 +294,13 @@ if 'test' in sys.argv:
         'django.contrib.auth.hashers.MD5PasswordHasher',
     ]
     REST_FRAMEWORK['DEFAULT_THROTTLE_CLASSES'] = []
-    REST_FRAMEWORK['DEFAULT_THROTTLE_RATES'].update({'auth': '10000/minute', 'ai': '10000/minute', 'route': '10000/minute', 'voice_live': '10000/minute'})
+    REST_FRAMEWORK['DEFAULT_THROTTLE_RATES'].update({'auth': '10000/minute', 'ai': '10000/minute', 'route': '10000/minute', 'voice_live': '10000/minute', 'ai_web': '10000/minute'})
 
     # Les tests ne doivent JAMAIS appeler un vrai service d'IA (les clés du .env sont chargées) : sans clé, les
     # fournisseurs sont « non configurés ». Un test d'orchestration injecte ses propres faux fournisseurs ou ses clés.
     GROQ_API_KEY = None
     GEMINI_API_KEY = None
     GEMINI_API_KEYS = []
+    ENTERPRISE_GROQ_API_KEYS = []
     AI_STORAGE_ADVICE_ASYNC = False
     AI_LIVE_WEATHER = False  # les tests n'appellent jamais la source météo ; un test dédié la simule

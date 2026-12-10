@@ -128,20 +128,6 @@ class IsolationTests(APITestCase):
         self.assertNotIn('Oignon A', csv_text)
         self.assertNotIn('Ferme A', csv_text)
 
-    def test_ai_context_only_contains_own_farm(self):
-        Plot.objects.create(farm=self.farm_b, name='Parcelle B', area_ha=Decimal('3'))
-        captured = {}
-
-        def fake_generate(request, user=None, budget=None):
-            captured['prompt'] = request.prompt
-            return llm.LLMResult('Réponse. Chiffres utilisés : surface_ha', llm.OK, 'test', 'm')
-
-        with mock.patch('apps.enterprise.views.llm.generate', side_effect=fake_generate):
-            response = self.client.post(BASE + 'ai/', {'question': 'Quelle parcelle est rentable ?'}, format='json')
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('Parcelle B', captured['prompt'])
-        for foreign in ('Parcelle A', 'Oignon A', 'Moussa A', 'Tracteur A', 'Ferme A'):
-            self.assertNotIn(foreign, captured['prompt'])
 
 
 class AccountingTests(APITestCase):
@@ -258,26 +244,6 @@ class IndicatorTests(APITestCase):
         self.assertEqual(self.client.get(BASE + 'reports/?sections=inconnue').status_code, 400)
 
 
-class AIEndpointTests(APITestCase):
-    def setUp(self):
-        self.user = make_user('khady')
-        Farm.objects.create(owner=self.user, name='Ferme')
-        self.client.force_authenticate(self.user)
-
-    def test_unavailable_ai_gives_an_honest_message_and_no_answer(self):
-        with mock.patch('apps.enterprise.views.llm.generate', return_value=llm.LLMResult(None, llm.UNAVAILABLE)):
-            response = self.client.post(BASE + 'ai/', {'question': 'Mon bénéfice ?'}, format='json')
-        self.assertEqual(response.status_code, 503)
-        self.assertFalse(response.data['available'])
-        self.assertNotIn('answer', response.data)
-
-    def test_without_keys_the_real_orchestrator_reports_not_configured(self):
-        response = self.client.post(BASE + 'ai/', {'question': 'Mon bénéfice ?'}, format='json')
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.data['reason'], llm.NOT_CONFIGURED)
-
-    def test_empty_question_is_refused(self):
-        self.assertEqual(self.client.post(BASE + 'ai/', {'question': '  '}, format='json').status_code, 400)
 
 
 class DemoCommandTests(APITestCase):
@@ -403,4 +369,3 @@ class PeriodListTests(APITestCase):
         self.assertEqual(len(self.client.get(BASE + 'payroll/').data), 2)
         start = (TODAY - datetime.timedelta(days=30)).isoformat()
         self.assertEqual(len(self.client.get(BASE + f'payroll/?start={start}&end={TODAY.isoformat()}').data), 1)
-

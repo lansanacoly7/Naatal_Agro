@@ -1,4 +1,4 @@
-anyio==4.14.2
+﻿anyio==4.14.2
 asgiref==3.11.1
 CacheControl==0.14.4
 certifi==2026.10.19
@@ -44,3 +44,6 @@ tzdata==2026.2
 urllib3==2.8.0
 coverage==7.16.2
 Pillow==13.0.0
+# Lecture des documents importés dans l'assistant web
+pypdf==7.3.1
+python-docx==1.2.0

@@ -4,6 +4,7 @@ from rest_framework import viewsets, permissions, views
 from rest_framework.response import Response
 from .models import Sale, Transaction
 from .serializers import SaleSerializer, TransactionSerializer
+from .services import apply_sale
 
 class SaleViewSet(viewsets.ModelViewSet):
     serializer_class = SaleSerializer
@@ -17,28 +18,7 @@ class SaleViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         with db_transaction.atomic():
             sale = serializer.save(user=self.request.user)
-            product_name = sale.product_name or (sale.crop.name if sale.crop else '')
-
-            # 1. Décrémenter le stock du produit VENDU (journalisé) : une erreur annule toute la vente
-            from apps.inventory.services import change_stock, stock_for_sale
-            stock_item = stock_for_sale(self.request.user, sale.product_name, sale.crop.name if sale.crop else '')
-            if stock_item:
-                change_stock(
-                    stock_item, stock_item.quantity - float(sale.quantity_sold),
-                    reason='sale', note=f"Vente du {sale.date}", sale=sale,
-                )
-
-            # 2. Créer automatiquement la Transaction de revenu liée à la vente
-            Transaction.objects.update_or_create(
-                sale=sale,
-                defaults={
-                    'user': self.request.user,
-                    'transaction_type': 'income',
-                    'amount': sale.total_revenue,
-                    'date': sale.date,
-                    'description': f"Vente de {product_name or 'produit'} ({sale.quantity_sold})"
-                }
-            )
+            apply_sale(sale, self.request.user)
 
     def perform_destroy(self, instance):
         from .services import delete_sale
