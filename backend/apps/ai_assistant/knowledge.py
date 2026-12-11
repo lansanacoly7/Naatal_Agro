@@ -28,6 +28,9 @@ TOPICS = [
     ('pests', 'Maladies et ravageurs',
      ['maladie', 'maladies', 'ravageur', 'ravageurs', 'parasite', 'insecte', 'traitement', 'traiter', 'pesticide',
       'mildiou', 'rosette', 'chenille', 'mineuse', 'lutte', 'proteger', 'prevention', 'prevenir', 'aflatoxine',
+      'chenilles', 'insectes', 'ravageurs', 'parasites', 'pucerons', 'puceron', 'criquets', 'criquet', 'termites',
+      'termite', 'vers', 'mouches', 'mouche', 'oiseaux', 'rats', 'souris', 'cochenilles', 'acariens', 'champignon',
+      'malade', 'malades', 'pourrit', 'pourrissent', 'pourriture', 'taches', 'tache',
       # Déclencheurs Wolof
       'faj', 'fajee', 'jangoro', 'max', 'doxandeem', 'garab'],
      ['pests_diseases']),

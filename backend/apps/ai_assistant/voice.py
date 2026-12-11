@@ -78,17 +78,24 @@ def transcribe_audio_bytes(audio_bytes, filename="audio.m4a", content_type="audi
         logger.warning("[Voice Transcribe] GROQ_API_KEY absente.")
         return None
 
-    try:
-        response = requests.post(
-            "https://api.groq.com/openai/v1/audio/transcriptions",
-            headers={"Authorization": f"Bearer {groq_key}"},
-            files={'file': (filename, io.BytesIO(audio_bytes), content_type)},
-            data={'model': TRANSCRIPTION_MODEL, 'response_format': 'json', 'temperature': 0.0, 'prompt': VOCABULARY_HINT,
-                  **({'language': 'fr'} if language == 'fr' else {})},
-            timeout=TRANSCRIPTION_TIMEOUT,
-        )
-    except requests.RequestException as exc:
-        logger.error("[Voice Transcribe] Exception réseau : %s", type(exc).__name__)
+    response = None
+    for attempt in (1, 2):  # la liaison vers le service est parfois coupée : un second essai suffit presque toujours
+        try:
+            response = requests.post(
+                "https://api.groq.com/openai/v1/audio/transcriptions",
+                headers={"Authorization": f"Bearer {groq_key}"},
+                files={'file': (filename, io.BytesIO(audio_bytes), content_type)},
+                data={'model': TRANSCRIPTION_MODEL, 'response_format': 'json', 'temperature': 0.0, 'prompt': VOCABULARY_HINT,
+                      **({'language': 'fr'} if language == 'fr' else {})},
+                timeout=TRANSCRIPTION_TIMEOUT,
+            )
+            break
+        except requests.ConnectionError as exc:
+            logger.warning("[Voice Transcribe] Connexion coupée (essai %s) : %s", attempt, type(exc).__name__)
+        except requests.RequestException as exc:
+            logger.error("[Voice Transcribe] Exception réseau : %s", type(exc).__name__)
+            return None
+    if response is None:
         return None
 
     if response.status_code != 200:
@@ -123,18 +130,22 @@ def improve_transcript(text):
     groq_key = getattr(settings, 'GROQ_API_KEY', None)
     if not groq_key or len(text) < 3 or len(text) > 600:
         return text
+    model = settings.GROQ_VOICE_REPAIR_MODEL
+    payload = {
+        'model': model,
+        'temperature': 0.0, 'max_tokens': 220,
+        'messages': [
+            {'role': 'system', 'content': REPAIR_SYSTEM},
+            {'role': 'user', 'content': f"<transcription>{text}</transcription>"},
+        ],
+    }
+    if 'gpt-oss' in model:  # modèle « à raisonnement » : la réflexion consomme aussi des jetons de sortie
+        payload.update(reasoning_effort='low', max_tokens=820)
     try:
         response = requests.post(
             "https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization": f"Bearer {groq_key}"},
-            json={
-                'model': getattr(settings, 'GROQ_VOICE_REPAIR_MODEL', 'llama-3.3-70b-versatile'),
-                'temperature': 0.0, 'max_tokens': 220,
-                'messages': [
-                    {'role': 'system', 'content': REPAIR_SYSTEM},
-                    {'role': 'user', 'content': f"<transcription>{text}</transcription>"},
-                ],
-            },
+            json=payload,
             timeout=6,
         )
         if response.status_code != 200:

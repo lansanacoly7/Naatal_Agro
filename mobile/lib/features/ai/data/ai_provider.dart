@@ -142,11 +142,21 @@ class AiRepository {
   /// Lève une [VoiceException] dont le message est affichable tel quel (enregistrement trop court, rien d'audible,
   /// service indisponible…).
   Future<String> transcribeAudio(Uint8List audioBytes, {String language = 'fr'}) async {
+    // Réponse attendue à l'écran (jamais mise en file hors ligne) ; une coupure réseau est réessayée une fois
+    Future<Response> attempt() => _apiClient.post(
+          AppConstants.aiTranscribeEndpoint,
+          data: {'audio_base64': base64Encode(audioBytes), 'language': language},
+          receiveTimeout: const Duration(seconds: 45),
+          queueWhenOffline: false,
+        );
     try {
-      final response = await _apiClient.post(
-        AppConstants.aiTranscribeEndpoint,
-        data: {'audio_base64': base64Encode(audioBytes), 'language': language},
-      );
+      Response response;
+      try {
+        response = await attempt();
+      } on DioException catch (e) {
+        if (e.response != null) rethrow;
+        response = await attempt();
+      }
       if (response.data is Map && response.data['text'] != null) {
         return response.data['text'].toString();
       }
@@ -472,7 +482,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     state = state.copyWith(
       messages: [
         ...state.messages,
-        AiMessage(text: confirm ? 'Oui, je confirme' : 'Non, j\'annule', isUser: true, timestamp: DateTime.now()),
+        AiMessage(text: confirm ? 'Oui' : 'Non', isUser: true, timestamp: DateTime.now()),
       ],
       isLoading: true,
     );

@@ -6,17 +6,17 @@ import '../../../weather/presentation/widgets/weather_widgets.dart';
 import '../../../../ui/ui.dart';
 import '../../data/dashboard_provider.dart';
 import '../widgets/advice_carousel.dart';
+import '../widgets/farm_task_card.dart';
+import '../widgets/featured_products_section.dart';
+import '../widgets/my_fields_banner.dart';
 import '../widgets/my_dashboard_section.dart';
 import '../widgets/market_prices_section.dart';
 import '../../../agriculture/data/agriculture_provider.dart';
-import '../../../agriculture/data/guides_provider.dart';
-import '../../../agriculture/presentation/screens/cultures_screen.dart' show guideForProduct;
 import '../../../finances/data/finances_provider.dart';
-import '../../../markets/data/markets_provider.dart';
-import '../../../markets/data/models/product.dart';
 import '../../data/models/dashboard_data.dart';
 import 'package:go_router/go_router.dart';
 import '../../../profile/data/profile_provider.dart';
+import '../../../profile/data/notifications_provider.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -72,9 +72,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     final firstName = (profile?.fullName.trim().split(RegExp(r'\s+')).first) ?? '';
     final location = (profile?.location.trim().isNotEmpty ?? false) ? profile!.location.trim() : 'Sénégal';
 
+    final unreadAlerts = ref.watch(unreadNotificationsCountProvider);
+
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(dashboardDataProvider);
+        ref.read(notificationsProvider.notifier).fetchNotifications();
         await ref.read(profileNotifierProvider.notifier).loadProfile();
       },
       color: context.c.accent,
@@ -89,7 +92,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildHeader(location, data.alerts.length),
+                  _buildHeader(location, unreadAlerts),
                   const SizedBox(height: 24),
                   Text(
                     firstName.isEmpty ? 'Bonjour' : 'Bonjour, $firstName',
@@ -103,6 +106,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                   const LiveWeatherCard(),
                   const SeasonBanner(),
                   const SizedBox(height: 32),
+                  const MyFieldsBanner(),
                   _buildSectionTitle('Actions Rapides', domainColor: context.c.accent),
                   const SizedBox(height: 16),
                   _buildQuickActions(context),
@@ -140,7 +144,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                     domainColor: context.c.domainCultures,
                   ),
                   const SizedBox(height: 16),
-                  _buildFeaturedProducts(data.featuredProducts),
+                  FeaturedProductsSection(products: data.featuredProducts),
                   const SizedBox(height: 32),
                   _buildSectionTitle('Calendrier Agricole', badgeText: _currentMonthLabel(), domainColor: context.c.domainCultures),
                   const SizedBox(height: 16),
@@ -304,7 +308,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           children: [
             Expanded(
               child: PhotoTile(
-                imageAsset: 'assets/images/ui/ui_vendre.jpg',
+                imageAsset: 'assets/images/ui/ui_vendre.webp',
                 label: 'Vendre',
                 icon: Icons.point_of_sale_rounded,
                 domainColor: context.c.domainMarches,
@@ -315,7 +319,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
             const SizedBox(width: 12),
             Expanded(
               child: PhotoTile(
-                imageAsset: 'assets/images/ui/ui_recolter.jpg',
+                imageAsset: 'assets/images/ui/ui_recolter.webp',
                 label: 'Récolter',
                 icon: Icons.agriculture_rounded,
                 domainColor: context.c.domainCultures,
@@ -330,7 +334,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           children: [
             Expanded(
               child: PhotoTile(
-                imageAsset: 'assets/images/ui/ui_stock.jpg',
+                imageAsset: 'assets/images/ui/ui_stock.webp',
                 label: 'Stock',
                 icon: Icons.inventory_2_rounded,
                 domainColor: context.c.domainStock,
@@ -341,7 +345,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
             const SizedBox(width: 12),
             Expanded(
               child: PhotoTile(
-                imageAsset: 'assets/images/ui/ui_depenses.jpg',
+                imageAsset: 'assets/images/ui/ui_depenses.webp',
                 label: 'Dépenses',
                 icon: Icons.account_balance_wallet_rounded,
                 domainColor: context.c.domainFinances,
@@ -356,7 +360,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           children: [
             Expanded(
               child: PhotoTile(
-                imageAsset: 'assets/images/ui/ui_marches.jpg',
+                imageAsset: 'assets/images/ui/ui_marches.webp',
                 label: 'Marchés',
                 icon: Icons.storefront_rounded,
                 domainColor: context.c.domainMarches,
@@ -367,7 +371,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
             const SizedBox(width: 12),
             Expanded(
               child: PhotoTile(
-                imageAsset: 'assets/images/ui/ui_ia.jpg',
+                imageAsset: 'assets/images/ui/ui_ia.webp',
                 label: 'Aide IA',
                 icon: Icons.auto_awesome_rounded,
                 domainColor: context.c.domainIa,
@@ -398,339 +402,27 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   }
 
   Widget _buildAgriculturalCalendar(List<CalendarEvent> events) {
-    if (events.isEmpty) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: context.c.surface,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Colors.grey.withValues(alpha: 0.1)),
-        ),
-        child: Text(
-          'Aucune activité planifiée. Ajoutez une culture pour alimenter votre calendrier agricole.',
-          style: TextStyle(color: context.c.ink2, fontSize: 13, height: 1.4),
-        ),
-      );
-    }
-    final event = events.first;
-    final eventMonth = event.date.contains('\n') ? event.date.split('\n').last : '';
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: context.c.surface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.grey.withValues(alpha: 0.1)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Date Box (Calendar style)
-              Container(
-                width: 70,
-                decoration: BoxDecoration(
-                  color: context.c.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
-                  boxShadow: [
-                    BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 4)),
-                  ],
-                ),
-                child: Column(
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      decoration: const BoxDecoration(
-                        color: AppColors.primary,
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-                      ),
-                      child: Text(eventMonth, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 10, letterSpacing: 1)),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(event.date.split('\n').first, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: context.c.ink)),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              // Event Details
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(6)),
-                          child: Text(event.phase, style: TextStyle(color: context.c.accent, fontWeight: FontWeight.bold, fontSize: 10, letterSpacing: 0.5)),
-                        ),
-                        const Icon(Icons.more_horiz, color: Colors.grey, size: 20),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(event.title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: context.c.ink)),
-                    const SizedBox(height: 6),
-                    Text(event.description, style: TextStyle(color: context.c.ink2, fontSize: 13, height: 1.4), maxLines: 2, overflow: TextOverflow.ellipsis),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          // Progress Bar
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Progression', style: TextStyle(color: context.c.ink2, fontSize: 12, fontWeight: FontWeight.w600)),
-                  Text('75%', style: TextStyle(color: context.c.accent, fontSize: 12, fontWeight: FontWeight.bold)),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: 0.75,
-                  backgroundColor: context.c.line,
-                  valueColor: AlwaysStoppedAnimation<Color>(context.c.accent),
-                  minHeight: 6,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Divider(height: 1, color: context.c.line),
-          const SizedBox(height: 16),
-          // Action Buttons
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => context.push('/calendar'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    minimumSize: const Size(0, 48),
-                    side: BorderSide(color: context.c.line),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: Text('Voir calendrier', style: TextStyle(color: context.c.ink, fontWeight: FontWeight.bold)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Activité "${event.title}" marquée comme terminée.'),
-                        backgroundColor: AppColors.primary,
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    minimumSize: const Size(0, 48),
-                    backgroundColor: AppColors.primary,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text('Terminer', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ─────────────────────────────────────────────
-  // FEATURED PRODUCTS
-  // ─────────────────────────────────────────────
-  Widget _buildFeaturedProducts(List<FeaturedProduct> products) {
-    if (products.isEmpty) {
-      return Container(
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: context.c.surface,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 14,
-              offset: const Offset(0, 5),
-            ),
-          ],
-        ),
-        child: EmptyState(
-          imageAsset: 'assets/images/ui/ui_marches.jpg',
-          title: 'Produits agricoles',
-          message: 'Consultez les fiches techniques des cultures du Sénégal.',
-          actionLabel: 'Explorer les cultures',
-          onAction: () => context.go('/agriculture'),
-          compact: true,
-        ),
-      );
-    }
-    final guides = ref.watch(guidesNotifierProvider).guides;
-    final allProducts = ref.watch(allProductsProvider).valueOrNull ?? const <Product>[];
-
-    return SizedBox(
-      height: 285,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        itemCount: products.length,
-        itemBuilder: (context, index) {
-          final product = products[index];
-          final guide = guideForProduct(product.name, guides);
-          final effectiveCycle = guide?.cycleDisplay ?? (product.cycle.isNotEmpty ? product.cycle : '');
-
-          // Retrouve le produit du catalogue officiel pour ouvrir sa fiche technique complète
-          final matchedProduct = allProducts.firstWhere(
-            (p) => p.name.trim().toLowerCase() == product.name.trim().toLowerCase(),
-            orElse: () => Product(
-              id: product.name,
-              name: product.name,
-              category: product.variety,
-              currentPrice: double.tryParse(product.price.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0,
-              trendPercentage: 0.0,
-              imageAsset: product.imageAsset,
-              isTrending: true,
-            ),
-          );
-
-          // Génération d'une couleur pastel douce basée sur l'index
-          final bgColors = [const Color(0xFFFDECEA), const Color(0xFFE8F5E9), const Color(0xFFFFF3E0)];
-          final bgColor = bgColors[index % bgColors.length];
-
-          return GestureDetector(
-            onTap: () => context.push('/agriculture/culture', extra: matchedProduct),
-            child: Container(
-              width: 215,
-              margin: const EdgeInsets.only(right: 16),
-              decoration: BoxDecoration(
-                color: context.c.surface,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.grey.withValues(alpha: 0.1)),
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 15, offset: const Offset(0, 8)),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 5,
-                    child: Stack(
-                      children: [
-                        SizedBox(
-                          width: double.infinity,
-                          height: double.infinity,
-                          child: ClipRRect(
-                            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                            child: Image.asset(
-                              product.imageAsset,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => Container(
-                                color: bgColor,
-                                child: const Center(child: Icon(Icons.image_not_supported, color: Colors.grey)),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    flex: 5,
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(product.name, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: context.c.ink)),
-                              const SizedBox(height: 4),
-                              Text(product.variety, style: TextStyle(color: context.c.ink2, fontSize: 13, fontWeight: FontWeight.w500)),
-                            ],
-                          ),
-                          Divider(height: 1, color: context.c.line),
-                          if (product.price.isNotEmpty || effectiveCycle.isNotEmpty)
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                if (product.price.isNotEmpty)
-                                  _buildProductInfoItem(Icons.payments_outlined, product.price)
-                                else
-                                  const SizedBox.shrink(),
-                                if (effectiveCycle.isNotEmpty)
-                                  _buildProductInfoItem(Icons.timer_outlined, effectiveCycle)
-                                else
-                                  const SizedBox.shrink(),
-                              ],
-                            ),
-                          if (product.profitability.trim().isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                const Icon(Icons.trending_up, size: 14, color: AppColors.secondary),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Rentabilité : ${product.profitability}',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.secondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildProductInfoItem(IconData icon, String text) {
-    return Row(
+    return Column(
       children: [
-        Icon(icon, size: 14, color: context.c.accent),
-        const SizedBox(width: 4),
-        Text(
-          text,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            color: context.c.ink,
+        if (events.isEmpty)
+          Text(
+            'Aucun travail prévu. Ajoutez une culture pour remplir votre calendrier.',
+            style: TextStyle(color: context.c.ink2, fontSize: 15, height: 1.4),
+          )
+        else
+          FarmTaskCard(event: events.first),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton.icon(
+            onPressed: () => context.push('/calendar'),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(color: context.c.line),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            ),
+            icon: Icon(Icons.calendar_month_rounded, color: context.c.ink),
+            label: Text('Voir le calendrier', style: TextStyle(color: context.c.ink, fontSize: 16, fontWeight: FontWeight.w700)),
           ),
         ),
       ],
@@ -830,7 +522,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           ],
         ),
         child: EmptyState(
-          imageAsset: 'assets/images/ui/ui_cultures.jpg',
+          imageAsset: 'assets/images/ui/ui_cultures.webp',
           title: 'Aucune tâche urgente',
           message: 'Vos parcelles sont à jour.',
           actionLabel: 'Calendrier agricole',
@@ -845,157 +537,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       children: [
         for (int i = 0; i < displayEvents.length; i++) ...[
           if (i > 0) const SizedBox(height: 12),
-          _buildTaskItemFromEvent(displayEvents[i]),
+          FarmTaskCard(event: displayEvents[i]),
         ],
       ],
-    );
-  }
-
-  Widget _buildTaskItemFromEvent(CalendarEvent event) {
-    final lowerTitle = event.title.toLowerCase();
-    final IconData icon;
-    final Color color;
-
-    if (lowerTitle.contains('irrig') || lowerTitle.contains('arros')) {
-      icon = Icons.water_drop;
-      color = Colors.blueAccent;
-    } else if (lowerTitle.contains('semis') || lowerTitle.contains('plant')) {
-      icon = Icons.grass;
-      color = context.c.accent;
-    } else if (lowerTitle.contains('récolte') || lowerTitle.contains('recolte')) {
-      icon = Icons.agriculture;
-      color = Colors.amber.shade800;
-    } else if (lowerTitle.contains('trait') || lowerTitle.contains('fert') || lowerTitle.contains('engrais')) {
-      icon = Icons.science;
-      color = Colors.purple;
-    } else {
-      icon = Icons.eco;
-      color = context.c.accent;
-    }
-
-    final dateDisplay = event.date.replaceAll('\n', ' ').trim();
-    final timeOrDate = dateDisplay.isNotEmpty ? dateDisplay : 'Planifiée';
-    final location = event.phase.isNotEmpty ? event.phase : 'Parcelle';
-
-    return _buildPremiumTaskItem(
-      title: event.title,
-      time: timeOrDate,
-      location: location,
-      icon: icon,
-      color: color,
-      isCompleted: event.isCompleted,
-    );
-  }
-
-  Widget _buildPremiumTaskItem({
-    required String title,
-    required String time,
-    required String location,
-    required IconData icon,
-    required Color color,
-    required bool isCompleted,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: context.c.surface,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 15,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Barre de couleur latérale
-            Container(
-              width: 6,
-              decoration: BoxDecoration(
-                color: isCompleted ? context.c.line : color,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(20),
-                  bottomLeft: Radius.circular(20),
-                ),
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: isCompleted ? Colors.grey.withValues(alpha: 0.1) : color.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Icon(
-                        icon,
-                        color: isCompleted ? Colors.grey : color,
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            title,
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              color: isCompleted ? Colors.grey : context.c.ink,
-                              decoration: isCompleted ? TextDecoration.lineThrough : null,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              Icon(Icons.schedule, size: 12, color: isCompleted ? Colors.grey : context.c.ink2),
-                              const SizedBox(width: 4),
-                              Text(
-                                time,
-                                style: TextStyle(
-                                  color: isCompleted ? Colors.grey : context.c.ink2,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Icon(Icons.location_on, size: 12, color: isCompleted ? Colors.grey : context.c.ink2),
-                              const SizedBox(width: 4),
-                              Text(
-                                location,
-                                style: TextStyle(
-                                  color: isCompleted ? Colors.grey : context.c.ink2,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Icon(
-                      isCompleted ? Icons.check_circle : Icons.radio_button_unchecked,
-                      color: isCompleted ? context.c.accent : context.c.line,
-                      size: 28,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 

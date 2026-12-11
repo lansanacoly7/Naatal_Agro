@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/dashboard/data/dashboard_provider.dart';
 import '../../features/dashboard/presentation/widgets/my_dashboard_logic.dart';
 import '../../features/inventory/data/inventory_provider.dart';
 import '../../features/inventory/data/models/stock_item.dart';
@@ -148,7 +149,7 @@ class _SellScreenState extends ConsumerState<SellScreen> {
           final sellable = items.where((i) => i.quantity > 0).toList();
           if (sellable.isEmpty) {
             return EmptyState(
-              imageAsset: 'assets/images/ui/ui_stock.jpg',
+              imageAsset: 'assets/images/ui/ui_stock.webp',
               icon: Icons.inventory_2_rounded,
               title: 'Rien à vendre',
               message: 'Votre stock est vide. Enregistrez une récolte ou ajoutez un produit au stock pour pouvoir le vendre.',
@@ -168,7 +169,7 @@ class _SellScreenState extends ConsumerState<SellScreen> {
   Widget _body(BuildContext context, StockItem item, List<StockItem> all) {
     final c = context.c;
     final allProducts = ref.watch(allProductsProvider).valueOrNull ?? const <Product>[];
-    final suggested = findPriceForStock(item.name, const [], allProducts: allProducts);
+    final suggested = findPriceForStock(item.name, ref.watch(dashboardDataProvider).valueOrNull?.markets ?? const [], allProducts: allProducts);
     final q = _q;
     final total = q * _p;
     final over = q > item.quantity;

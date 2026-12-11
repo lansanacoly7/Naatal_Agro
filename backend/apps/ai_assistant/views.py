@@ -13,7 +13,8 @@ from .serializers import (
 )
 from . import farm_agent
 from .capabilities import unsupported_request
-from .services import answer_question
+from .services import answer_question, small_talk_answer
+from . import guidance, quick, safety
 from .actions import (
     detect_action_intent,
     classify_reply,
@@ -211,6 +212,15 @@ class AskAIView(views.APIView):
                     title=auto_title or "Nouvelle discussion"
                 )
 
+        # 0. Une personne est en danger (intoxication, morsure, produit interdit) : réponse fixe et immédiate, avant tout
+        danger = safety.check(safe_query)
+        if danger:
+            note = proposals.create_note(
+                user=request.user, conversation=conversation, query=safe_query, context=context,
+                text=danger['text'], suggestions=danger['suggestions'], kind=danger['kind'],
+            )
+            return Response(AIInteractionSerializer(note).data, status=status.HTTP_201_CREATED)
+
         # 1. L'utilisateur répond-il à une proposition d'opération en attente ?
         #    Seule une réponse composée uniquement de « oui » / « non » (et politesse) décide ;
         #    « ok mais mets 5000 » n'exécute rien.
@@ -228,6 +238,13 @@ class AskAIView(views.APIView):
                     return Response({"error": exc.message, "code": exc.code}, status=status.HTTP_409_CONFLICT)
                 dialogue.remember(conversation, product=dialogue.product_of(pending.action_data))
                 return _resolution_response(resolution)
+
+            corrected = quick.corrected_expense(safe_query, pending, request.user) if pending else None
+            if corrected:
+                interaction = proposals.create_proposal(
+                    user=request.user, conversation=conversation, query=safe_query, context=context, intent=corrected,
+                )
+                return Response(AIInteractionSerializer(interaction).data, status=status.HTTP_201_CREATED)
 
             intent = detect_action_intent(safe_query, user=request.user)
             actionable = intent.get('has_intent') or intent.get('note')
@@ -281,11 +298,21 @@ class AskAIView(views.APIView):
         # 4. Consultation en lecture seule : la réponse vient de la base, sans modèle de langage
         if not image_base64:
             # 3bis. Action que l'assistant ne sait pas faire : il le dit, propose une alternative, et ne sort pas une fiche au hasard
-            refusal = unsupported_request(safe_query)
+            refusal = quick.off_topic(safe_query) or unsupported_request(safe_query)
             if refusal:
                 note = proposals.create_note(
                     user=request.user, conversation=conversation, query=safe_query, context=context,
                     text=refusal['text'], suggestions=refusal['suggestions'], kind='unsupported',
+                )
+                return Response(AIInteractionSerializer(note).data, status=status.HTTP_201_CREATED)
+
+            # Prix du marché : avant l'analyse des ventes, sinon « à combien se vend l'oignon ? » répondait « aucune vente »
+            last = conversation.interactions.order_by('-created_at').first()
+            price = quick.price_answer(safe_query, request.user, previous=last.response if last else None)
+            if price:
+                note = proposals.create_note(
+                    user=request.user, conversation=conversation, query=safe_query, context=context,
+                    text=price['answer'], suggestions=price['suggestions'], kind='query',
                 )
                 return Response(AIInteractionSerializer(note).data, status=status.HTTP_201_CREATED)
 
@@ -313,6 +340,15 @@ class AskAIView(views.APIView):
                 )
                 return Response(AIInteractionSerializer(note).data, status=status.HTTP_201_CREATED)
 
+        # Réponse directe depuis les données (prix du marché, date de récolte) : instantanée et sans invention
+        direct = None if image_base64 else quick.direct_answer(safe_query, request.user)
+        if direct:
+            note = proposals.create_note(
+                user=request.user, conversation=conversation, query=safe_query, context=context,
+                text=direct['answer'], suggestions=direct['suggestions'], kind='query',
+            )
+            return Response(AIInteractionSerializer(note).data, status=status.HTTP_201_CREATED)
+
         # Résolution de l'historique conversationnel
         history = clean_history(request.data.get('history'))
         if history is None:
@@ -326,7 +362,12 @@ class AskAIView(views.APIView):
         language = request.data.get('language') or ('wo' if detected.is_wolof else None)
         if conversation:
             dialogue.remember(conversation, lang=detected.language)
-        result = answer_question(
+        # Un simple « bonjour » ou « merci » reçoit une réponse immédiate, sans fiche ni avertissement parasite
+        greeting = None if image_base64 else small_talk_answer(safe_query, request.user)
+        # Rien de vérifié sur le sujet (élevage, culture sans fiche, wolof…) : réponse honnête, sans modèle qui invente
+        fixed = None if (greeting or image_base64) else guidance.fixed_answer(
+            safe_query, request.user, history, is_wolof=language == 'wo')
+        result = greeting or fixed or answer_question(
             safe_query,
             context,
             image_base64=image_base64,

@@ -199,13 +199,44 @@ class MarketOverview {
   }
 }
 
-/// Un trajet (voiture ou à pied) : durée, distance et tracé à dessiner.
+/// Un trajet (voiture ou à pied) : durée, distance, estimation du trafic et tracé à dessiner.
 class RouteMode {
-  const RouteMode({required this.minutes, required this.distanceKm, required this.points});
+  const RouteMode({
+    required this.minutes,
+    required this.distanceKm,
+    required this.points,
+    this.minutesFreeFlow,
+    this.minutesMin,
+    this.minutesMax,
+    this.trafficLevel,
+    this.trafficLabel,
+    this.trafficStatus,
+    this.delayMinutes,
+  });
 
+  /// Durée estimée réaliste (tenant compte du trafic pour la voiture).
   final int minutes;
   final double distanceKm;
   final List<LatLng> points;
+
+  /// Durée théorique sans aucun trafic.
+  final int? minutesFreeFlow;
+
+  /// Fourchette d'estimation basse et haute.
+  final int? minutesMin;
+  final int? minutesMax;
+
+  /// Niveau qualifié : 'fluid', 'moderate', 'heavy'.
+  final String? trafficLevel;
+
+  /// Libellé explicite : « Trafic très dense », « Trafic modéré », etc.
+  final String? trafficLabel;
+
+  /// Contexte de circulation (ex. « Ralentissements majeurs en banlieue »).
+  final String? trafficStatus;
+
+  /// Retard estimé en minutes imputable aux embouteillages.
+  final int? delayMinutes;
 
   static RouteMode? tryParse(Object? raw) {
     if (raw is! Map) return null;
@@ -218,6 +249,13 @@ class RouteMode {
         for (final p in (raw['geometry'] as List? ?? const []))
           if (p is List && p.length == 2 && p[0] is num && p[1] is num) LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()),
       ],
+      minutesFreeFlow: (raw['minutes_free_flow'] as num?)?.toInt(),
+      minutesMin: (raw['minutes_min'] as num?)?.toInt(),
+      minutesMax: (raw['minutes_max'] as num?)?.toInt(),
+      trafficLevel: raw['traffic_level']?.toString(),
+      trafficLabel: raw['traffic_label']?.toString(),
+      trafficStatus: raw['traffic_status']?.toString(),
+      delayMinutes: (raw['delay_minutes'] as num?)?.toInt(),
     );
   }
 }

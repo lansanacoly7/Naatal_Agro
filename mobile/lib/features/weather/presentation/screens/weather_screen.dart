@@ -146,7 +146,7 @@ class _Report extends StatelessWidget {
             borderRadius: BorderRadius.circular(Radii.xl),
             child: Stack(
               children: [
-                Positioned.fill(child: Image.asset('assets/images/ui/ui_meteo.jpg', fit: BoxFit.cover)),
+                Positioned.fill(child: Image.asset('assets/images/ui/ui_meteo.webp', fit: BoxFit.cover)),
                 Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(

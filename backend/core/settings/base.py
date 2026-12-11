@@ -21,8 +21,10 @@ SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-dev-only-do-not-use-in-pro
 GROQ_API_KEY = os.getenv('API_KEY_GROQ') or os.getenv('GROQ_API_KEY')
 GROQ_MODEL = os.getenv('GROQ_MODEL', 'qwen/qwen3.8-27b')
 GEMINI_API_KEY = os.getenv('API_KEY_GEMINI') or os.getenv('GEMINI_API_KEY')
-GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.5-flash')
+GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.8-flash')
 GROQ_VISION_MODEL = os.getenv('GROQ_VISION_MODEL', GROQ_MODEL)
+# Remise d'équerre des transcriptions vocales (apps/ai_assistant/voice.py)
+GROQ_VOICE_REPAIR_MODEL = os.getenv('GROQ_VOICE_REPAIR_MODEL', 'openai/gpt-oss-20b')
 # Assistant du site web des grandes exploitations : SES clés Groq (« cle1,cle2 », bascule automatique), distinctes de
 # celles de l'application mobile, et ses modèles par ordre de préférence
 ENTERPRISE_GROQ_API_KEYS = [k.strip() for k in os.getenv('ENTERPRISE_GROQ_API_KEYS', '').split(',') if k.strip()]
@@ -41,12 +43,12 @@ GEMINI_API_KEYS = unique_keys(os.getenv('GEMINI_API_KEYS'), GEMINI_API_KEY)
 # Orchestration des modèles de langage (apps/ai_assistant/llm.py)
 AI_PROVIDER_ORDER = os.getenv('AI_PROVIDER_ORDER', 'groq,gemini')                  # texte : premier = prioritaire
 AI_VISION_PROVIDER_ORDER = os.getenv('AI_VISION_PROVIDER_ORDER', 'groq,gemini')    # analyse de photo
-AI_GROQ_FALLBACK_MODELS = os.getenv('AI_GROQ_FALLBACK_MODELS', 'openai/gpt-oss-120b')
-AI_GEMINI_FALLBACK_MODELS = os.getenv('AI_GEMINI_FALLBACK_MODELS', 'gemini-flash-latest')
+AI_GROQ_FALLBACK_MODELS = os.getenv('AI_GROQ_FALLBACK_MODELS', 'openai/gpt-oss-120b,openai/gpt-oss-20b')
+AI_GEMINI_FALLBACK_MODELS = os.getenv('AI_GEMINI_FALLBACK_MODELS', 'gemini-3.5-flash,gemini-3.5-flash-lite')
 # Budget TOTAL d'une demande, repli entre fournisseurs compris. Il doit rester sous le timeout de gunicorn et de nginx (60 s),
 # sinon le serveur coupe la requête en plein repli et l'utilisateur reçoit une erreur 502 au lieu d'un message clair.
-AI_TOTAL_BUDGET_SECONDS = float(os.getenv('AI_TOTAL_BUDGET_SECONDS', '40'))
-AI_ATTEMPT_TIMEOUT_SECONDS = float(os.getenv('AI_ATTEMPT_TIMEOUT_SECONDS', '14'))
+AI_TOTAL_BUDGET_SECONDS = float(os.getenv('AI_TOTAL_BUDGET_SECONDS', '25'))
+AI_ATTEMPT_TIMEOUT_SECONDS = float(os.getenv('AI_ATTEMPT_TIMEOUT_SECONDS', '10'))
 AI_VISION_ATTEMPT_TIMEOUT_SECONDS = float(os.getenv('AI_VISION_ATTEMPT_TIMEOUT_SECONDS', '20'))
 AI_MAX_ATTEMPTS = int(os.getenv('AI_MAX_ATTEMPTS', '4'))
 AI_DAILY_CALLS_PER_USER = int(os.getenv('AI_DAILY_CALLS_PER_USER', '150'))          # réponses de modèle par utilisateur et par jour

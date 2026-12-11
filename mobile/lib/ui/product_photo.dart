@@ -10,7 +10,7 @@ const _imageAliases = {
   'bissap_oseille_de_guinee': 'bissap',
 };
 
-/// Chemin de l'image de produit : `assets/images/products/{slug}.png`.
+/// Chemin de l'image de produit : `assets/images/products/{slug}.webp`.
 /// La précision entre parenthèses est ignorée (« Oignon (Niayes) » → oignon) et les variantes connues reprennent l'image du produit de base.
 String productImageForName(String name) {
   final clean = name
@@ -25,7 +25,7 @@ String productImageForName(String name) {
       .trim();
   final raw = clean.replaceAll(RegExp(r'[^a-z0-9]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
   final slug = _imageAliases[raw] ?? raw;
-  return 'assets/images/products/$slug.png';
+  return 'assets/images/products/$slug.webp';
 }
 
 /// Images possibles pour une culture, de la plus précise à la plus large : le nom entier, puis chacun de ses mots

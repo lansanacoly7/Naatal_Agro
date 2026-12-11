@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:nataal_agro/screens/markets/market_page.dart';
 import 'package:nataal_agro/screens/markets/market_page_data.dart';
 import 'package:nataal_agro/screens/markets/markets_data.dart' show UserLocation, UserLocationNotifier, userLocationProvider;
+import 'package:nataal_agro/ui/ui.dart';
 
 import 'support/visual_harness.dart';
 
@@ -83,6 +84,25 @@ void main() {
     expect(durationWords(21), '21 min');
     expect(durationWords(143), '2 h 23');
     expect(durationWords(120), '2 h');
+
+    final carMode = RouteMode.tryParse({
+      'minutes': 36,
+      'distance_km': 10.0,
+      'geometry': [[14.77, -17.31], [14.71, -17.27]],
+      'minutes_free_flow': 12,
+      'minutes_min': 29,
+      'minutes_max': 44,
+      'traffic_level': 'heavy',
+      'traffic_label': 'Trafic très dense',
+      'traffic_status': 'Embouteillages majeurs en banlieue',
+      'delay_minutes': 24,
+    });
+    expect(carMode, isNotNull);
+    expect(carMode!.minutes, 36);
+    expect(carMode.minutesFreeFlow, 12);
+    expect(carMode.delayMinutes, 24);
+    expect(carMode.trafficLevel, 'heavy');
+    expect(carMode.trafficLabel, 'Trafic très dense');
   });
 
   for (final dark in [false, true]) {
@@ -173,22 +193,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Tous les produits (3)'), findsOneWidget);
-    expect(find.text('350 F'), findsWidgets); // Tomate
+    expect(find.descendant(of: find.byType(GroupedList), matching: find.text('Oignon')), findsOneWidget);
+    expect(find.descendant(of: find.byType(GroupedList), matching: find.text('Tomate')), findsOneWidget);
+    expect(find.descendant(of: find.byType(GroupedList), matching: find.text('Mil')), findsOneWidget);
 
     // Recherche par texte 'Oign'
     await tester.enterText(find.byType(TextField), 'Oign');
     await tester.pumpAndSettle();
 
     expect(find.text('Produits (1 sur 3)'), findsOneWidget);
-    expect(find.text('435 F'), findsWidgets); // Oignon
-    expect(find.text('350 F'), findsNothing); // Tomate est filtrée
-    expect(find.text('300 F'), findsNothing); // Mil est filtré
+    expect(find.descendant(of: find.byType(GroupedList), matching: find.text('Oignon')), findsOneWidget);
+    expect(find.descendant(of: find.byType(GroupedList), matching: find.text('Tomate')), findsNothing);
+    expect(find.descendant(of: find.byType(GroupedList), matching: find.text('Mil')), findsNothing);
 
     // Effacer la recherche
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
 
     expect(find.text('Tous les produits (3)'), findsOneWidget);
-    expect(find.text('350 F'), findsWidgets);
+    expect(find.descendant(of: find.byType(GroupedList), matching: find.text('Tomate')), findsOneWidget);
   });
 }

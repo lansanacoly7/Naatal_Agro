@@ -92,6 +92,12 @@ class CropSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'user', 'created_at']
 
     def validate(self, attrs):
+        latitude, longitude = attrs.get('latitude'), attrs.get('longitude')
+        if latitude is not None or longitude is not None:
+            # Les deux ensemble, et au Sénégal : sinon le champ se retrouverait n'importe où sur la carte
+            if latitude is None or longitude is None or not (12.0 <= latitude <= 17.0 and -18.0 <= longitude <= -11.0):
+                raise serializers.ValidationError({'latitude': "Cette position n'est pas au Sénégal."})
+
         planting_date = attrs.get('planting_date')
         if planting_date and not attrs.get('expected_harvest_date'):
             guide = attrs.get('guide')

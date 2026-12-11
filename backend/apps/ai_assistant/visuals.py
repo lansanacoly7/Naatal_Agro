@@ -22,11 +22,15 @@ def _finance(data, intent):
     if not data.get('has_data'):
         return None
     net = data['net_result']
-    return _bars("Recettes et dépenses", [
+    card = _bars("Recettes et dépenses", [
         {'label': 'Recettes', 'value': data['total_revenue'], 'tone': 'positive'},
         {'label': 'Dépenses', 'value': data['expenses_total'], 'tone': 'negative'},
         {'label': 'Résultat estimé', 'value': net, 'tone': 'positive' if net >= 0 else 'negative'},
     ])
+    if card:  # l'application en fait une grande carte lisible sans lire le texte
+        card['style'] = 'balance'
+        card['categories'] = [{'label': c['label'], 'value': c['amount']} for c in data.get('expenses_by_category', [])[:4]]
+    return card
 
 
 def _top_products(data, intent):

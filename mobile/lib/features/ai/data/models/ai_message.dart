@@ -24,7 +24,13 @@ class AiActionData {
     this.warnings = const [],
     this.result,
     this.visual,
+    this.kind,
   });
+
+  /// Nature d'un message de service (`emergency`, `banned_product`, `question`…).
+  final String? kind;
+
+  bool get isDanger => kind == 'emergency' || kind == 'banned_product';
 
   bool get isProposal => actionType != null;
   bool get isPending => status == 'pending_confirmation';
@@ -48,6 +54,7 @@ class AiActionData {
         warnings: warnings,
         result: result,
         visual: visual,
+        kind: kind,
       );
 
   factory AiActionData.fromJson(Map<String, dynamic> json) => AiActionData(
@@ -58,6 +65,7 @@ class AiActionData {
         warnings: ((json['warnings'] as List<dynamic>?) ?? const []).map((e) => e.toString()).toList(),
         result: json['result'] is Map ? Map<String, dynamic>.from(json['result'] as Map) : null,
         visual: json['visual'] is Map ? Map<String, dynamic>.from(json['visual'] as Map) : null,
+        kind: json['kind']?.toString(),
       );
 }
 

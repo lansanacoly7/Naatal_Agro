@@ -41,7 +41,7 @@ class _MarketComparisonScreenState extends ConsumerState<MarketComparisonScreen>
     final imageAsset = _resolveImageAsset(widget.productName, widget.imageAsset);
 
     final marketsAsync = ref.watch(marketsListProvider);
-    final pricesAsync = ref.watch(productPriceHistoryProvider(widget.productName));
+    final pricesAsync = ref.watch(productMarketPricesProvider(widget.productName));
 
     return Scaffold(
       backgroundColor: context.c.bg,

@@ -1,13 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../core/theme/app_theme.dart';
-import '../../../ai/data/ai_provider.dart';
+
+import '../../../../screens/markets/market_sheet.dart' show PriceChart;
+import '../../../../screens/markets/markets_data.dart' show PricePoint;
+import '../../../../ui/ui.dart';
 import '../../../markets/data/markets_provider.dart';
 import '../../../markets/data/models/price.dart';
-import 'dart:math' as math;
 
-import '../../../../ui/ui.dart';
+const _months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+String _monthName(DateTime d) => '${_months[d.month - 1]} ${d.year}';
+
+/// Analyse d'un prix, uniquement à partir des vrais relevés : ce que le prix a fait, jamais ce qu'il « va » faire.
+/// Les relevés officiels sont mensuels : aucune prévision sérieuse n'est possible avec eux, on n'en affiche pas.
 class PriceAnalysisScreen extends ConsumerStatefulWidget {
   final String productName;
   final double currentPrice;
@@ -25,536 +31,100 @@ class PriceAnalysisScreen extends ConsumerStatefulWidget {
 }
 
 class _PriceAnalysisScreenState extends ConsumerState<PriceAnalysisScreen> {
-  int _selectedDays = 7;
-  late TextEditingController _stockController;
-  final TextEditingController _chatController = TextEditingController();
-
-  final List<Map<String, String>> _messages = [
-    {'sender': 'ia', 'text': 'Bonjour ! Je suis Naatal IA. Comment puis-je vous aider à optimiser vos revenus aujourd\'hui ?'},
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _stockController = TextEditingController(
-      text: widget.initialStock > 0 ? widget.initialStock.toStringAsFixed(0) : '',
-    );
-  }
+  late final TextEditingController _stock =
+      TextEditingController(text: widget.initialStock > 0 ? widget.initialStock.toStringAsFixed(0) : '');
 
   @override
   void dispose() {
-    _stockController.dispose();
-    _chatController.dispose();
+    _stock.dispose();
     super.dispose();
   }
 
-  double _calculatePredictedPrice(List<Price> prices) {
-    if (prices.length >= 2) {
-      final sorted = List<Price>.from(prices)..sort((a, b) => a.date.compareTo(b.date));
-      final firstPrice = sorted.first.priceValue;
-      final lastPrice = sorted.last.priceValue;
-      final firstDate = DateTime.tryParse(sorted.first.date) ?? DateTime.now().subtract(const Duration(days: 30));
-      final lastDate = DateTime.tryParse(sorted.last.date) ?? DateTime.now();
-      final daysElapsed = math.max(1, lastDate.difference(firstDate).inDays);
-      final dailySlope = (lastPrice - firstPrice) / daysElapsed;
-      // Projection linéaire basée sur la pente historique réelle, bornée à +/- 25% max
-      final projectedChange = dailySlope * _selectedDays;
-      final rawPredicted = widget.currentPrice + projectedChange;
-      final minBound = widget.currentPrice * 0.75;
-      final maxBound = widget.currentPrice * 1.25;
-      return rawPredicted.clamp(minBound, maxBound);
-    }
-    // Si historique trop court ou prix stable
-    return widget.currentPrice;
-  }
-
-  double _calculateRevenue(double predictedPrice) {
-    final stockText = _stockController.text.trim();
-    if (stockText.isEmpty) return 0;
-    final stock = double.tryParse(stockText) ?? 0;
-    return stock * predictedPrice;
-  }
-
-  String _generateAiAdvice(double predictedPrice, double basePrice, int days) {
-    final diff = predictedPrice - basePrice;
-    if (diff.abs() < 1) {
-      return "Le cours de ${widget.productName} est stable sur les marchés. Vous pouvez planifier vos ventes selon vos besoins de trésorerie.";
-    }
-    final percent = (diff / basePrice).abs() * 100;
-    final percentStr = percent.toStringAsFixed(1);
-
-    if (diff > 0) {
-      return "Selon la tendance observée sur les marchés, le prix de ${widget.productName} pourrait progresser d'environ $percentStr% dans $days jours si la tendance se poursuit. Estimation indicative fondée sur les derniers relevés, sans garantie.";
-    } else {
-      return "Le prix de ${widget.productName} montre une tendance baissière (-$percentStr%) sur les derniers relevés. Estimation indicative, sans garantie : comparez avec les prix des marchés avant de vendre.";
-    }
-  }
-
-  bool _isTyping = false;
-
-  void _sendMessage() async {
-    final text = _chatController.text.trim();
-    if (text.isEmpty) return;
-
-    setState(() {
-      _messages.add({'sender': 'user', 'text': text});
-      _chatController.clear();
-      _isTyping = true;
-    });
-
-    try {
-      final repository = ref.read(aiRepositoryProvider);
-      // On enrichit le contexte de la question avec les infos du produit
-      final contextualQuery = "Concernant le produit ${widget.productName} (Prix actuel: ${widget.currentPrice.toInt()} FCFA): $text";
-      final responseText = (await repository.askQuestion(contextualQuery)).text;
-
-      if (mounted) {
-        setState(() {
-          _messages.add({'sender': 'ia', 'text': responseText});
-          _isTyping = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _messages.add({'sender': 'ia', 'text': 'Désolé, je rencontre des difficultés de connexion. Veuillez réessayer.'});
-          _isTyping = false;
-        });
-      }
-    }
-  }
-
-  String _getImageForProduct(String productName) {
-    final nameLower = productName.toLowerCase();
-    if (nameLower.contains('oignon')) return 'assets/images/products/oignon.png';
-    if (nameLower.contains('tomate')) return 'assets/images/products/tomate.png';
-    if (nameLower.contains('mil')) return 'assets/images/products/mil.png';
-    if (nameLower.contains('arachide')) return 'assets/images/products/arachide.png';
-    if (nameLower.contains('maïs') || nameLower.contains('mais')) return 'assets/images/products/mais.png';
-    if (nameLower.contains('riz')) return 'assets/images/products/riz.png';
-    if (nameLower.contains('pomme de terre')) return 'assets/images/products/pomme_de_terre.png';
-    if (nameLower.contains('pasteque') || nameLower.contains('pastèque')) return 'assets/images/products/pasteque.png';
-    if (nameLower.contains('papaye')) return 'assets/images/products/papaye.png';
-    if (nameLower.contains('mangue')) return 'assets/images/products/mangue.png';
-    if (nameLower.contains('fraise')) return 'assets/images/products/fraise.png';
-    if (nameLower.contains('pomme')) return 'assets/images/products/pomme.png';
-    return 'assets/images/naatal_agro_logo-removebg-preview.png';
+  static List<PricePoint> _points(List<Price> prices) {
+    final points = [
+      for (final p in prices)
+        if (DateTime.tryParse(p.date) case final DateTime d) PricePoint(date: d, price: p.priceValue),
+    ];
+    points.sort((a, b) => a.date.compareTo(b.date));
+    return points;
   }
 
   @override
   Widget build(BuildContext context) {
-    final pricesAsync = ref.watch(productPriceHistoryProvider(widget.productName));
-    final prices = pricesAsync.valueOrNull ?? [];
-    final predicted = _calculatePredictedPrice(prices);
-    final diff = predicted - widget.currentPrice;
-    final percent = widget.currentPrice > 0 ? (diff / widget.currentPrice).abs() * 100 : 0.0;
-    final isUp = diff >= 0;
-    final advice = _generateAiAdvice(predicted, widget.currentPrice, _selectedDays);
-    final estimatedRevenue = _calculateRevenue(predicted);
+    final c = context.c;
+    final history = ref.watch(productPriceHistoryProvider(widget.productName));
+    final points = _points(history.valueOrNull ?? const []);
+    final price = points.isNotEmpty ? points.last.price : widget.currentPrice;
+    final quantity = double.tryParse(_stock.text.trim().replaceAll(',', '.')) ?? 0;
 
     return Scaffold(
-      backgroundColor: context.c.surfaceAlt,
-      body: Column(
+      backgroundColor: c.bg,
+      body: ListView(
+        padding: EdgeInsets.only(bottom: 32 + MediaQuery.paddingOf(context).bottom),
         children: [
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // BANNIÈRE IMAGE
-                  Stack(
-                    children: [
-                      Image.asset(
-                        _getImageForProduct(widget.productName),
-                        height: 220,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) => Container(
-                          height: 220,
-                          width: double.infinity,
-                          color: context.c.line,
-                          child: const Icon(Icons.image, size: 50, color: Colors.grey),
-                        ),
-                      ),
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [Colors.transparent, Colors.black.withValues(alpha: 0.85)],
-                            ),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        top: MediaQuery.of(context).padding.top + 8,
-                        left: 8,
-                        child: IconButton(
-                          icon: const Icon(Icons.arrow_back, color: Colors.white),
-                          onPressed: () => context.pop(),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 20,
-                        left: 20,
-                        right: 20,
-                        child:
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Row(
-                                      children: [
-                                        Icon(Icons.auto_awesome, color: Colors.white, size: 20),
-                                        SizedBox(width: 8),
-                                        Text(
-                                          'Analyse IA',
-                                          style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w500),
-                                        ),
-                                      ],
-                                    ),
-                                    Text(
-                                      widget.productName,
-                                      style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: -0.5),
-                                    ),
-                                  ],
-                                ),
-                                const Spacer(),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.primary,
-                                    borderRadius: BorderRadius.circular(16),
-                                    boxShadow: [
-                                      BoxShadow(color: AppColors.primary.withValues(alpha: 0.4), blurRadius: 8, offset: const Offset(0, 4)),
-                                    ],
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      const Text('Prix actuel', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600)),
-                                      Text(
-                                        '${widget.currentPrice.toInt()} F',
-                                        style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                      ),
-                    ],
-                  ),
-
-                  Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                  // Timeframe Selector
-                  const Text(
-                    'Période de prédiction',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      _buildTimeframeButton(7, '7 Jours'),
-                      const SizedBox(width: 12),
-                      _buildTimeframeButton(15, '15 Jours'),
-                      const SizedBox(width: 12),
-                      _buildTimeframeButton(30, '1 Mois'),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-
-                  // Prediction Result Card
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: isUp
-                          ? [Colors.green.shade50, Colors.green.shade100] // Dégradé vert très doux
-                          : [Colors.red.shade50, Colors.red.shade100], // Dégradé rouge très doux
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: isUp ? Colors.green.shade200 : Colors.red.shade200, width: 1.5),
-                      boxShadow: [
-                        BoxShadow(
-                          color: (isUp ? Colors.green : Colors.red).withValues(alpha: 0.1),
-                          blurRadius: 15,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Prix estimé (${_selectedDays}j)',
-                                  style: TextStyle(color: Colors.grey.shade500, fontSize: 13),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${predicted.toInt()} FCFA',
-                                  style: TextStyle(color: context.c.ink, fontSize: 28, fontWeight: FontWeight.bold),
-                                ),
-                              ],
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: (isUp ? Colors.green : Colors.red).withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(isUp ? Icons.trending_up : Icons.trending_down, color: isUp ? Colors.green : Colors.red, size: 16),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    '${isUp ? '+' : '-'}${percent.toStringAsFixed(1)}%',
-                                    style: TextStyle(color: isUp ? Colors.green : Colors.red, fontWeight: FontWeight.bold),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.7),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: isUp ? Colors.green.shade100 : Colors.red.shade100),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(Icons.lightbulb_outline, color: isUp ? Colors.green.shade700 : Colors.red.shade700, size: 20),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  advice,
-                                  style: TextStyle(color: isUp ? Colors.green.shade900 : Colors.red.shade900, fontSize: 13, height: 1.5),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // Revenue Estimator - MISE EN VALEUR
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: context.c.surface,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: context.c.line),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.03),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.monetization_on, color: Colors.green, size: 20),
-                            SizedBox(width: 8),
-                            Text(
-                              'Projection des revenus',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: TextField(
-                                controller: _stockController,
-                                keyboardType: TextInputType.number,
-                                onChanged: (_) => setState(() {}),
-                                decoration: InputDecoration(
-                                  labelText: 'Quantité en stock',
-                                  suffixText: 'kg',
-                                  filled: true,
-                                  fillColor: context.c.surfaceAlt,
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                    borderSide: BorderSide(color: context.c.line),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                    borderSide: BorderSide(color: context.c.line),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                    borderSide: const BorderSide(color: Colors.green),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              flex: 3,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                decoration: BoxDecoration(
-                                  color: Colors.green.shade50,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: Colors.green.shade200),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text('Revenu potentiel', style: TextStyle(color: Colors.green, fontSize: 12, fontWeight: FontWeight.bold)),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      '${estimatedRevenue.toInt()} FCFA',
-                                      style: const TextStyle(color: Colors.green, fontWeight: FontWeight.w900, fontSize: 20),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                  const Divider(),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Discuter avec Naatal IA',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Chat Messages Area (inside the scroll)
-                  ListView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _messages.length,
-                    itemBuilder: (context, index) {
-                      final msg = _messages[index];
-                      final isUser = msg['sender'] == 'user';
-                      return Align(
-                        alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.all(12),
-                          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
-                          decoration: BoxDecoration(
-                            color: isUser ? context.c.accent : context.c.surface,
-                            borderRadius: BorderRadius.circular(16),
-                            border: isUser ? null : Border.all(color: context.c.line),
-                          ),
-                          child: Text(
-                            msg['text']!,
-                            style: TextStyle(
-                              color: isUser ? context.c.onAccent : context.c.ink,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  if (_isTyping)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12.0),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: context.c.accent),
-                          ),
-                          const SizedBox(width: 12),
-                          Text('Naatal IA réfléchit...', style: TextStyle(color: Colors.grey.shade500, fontStyle: FontStyle.italic, fontSize: 13)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-
-          // Chat Input Area (Fixed at bottom)
-          Container(
-            padding: EdgeInsets.only(
-              left: 16,
-              right: 16,
-              top: 12,
-              bottom: MediaQuery.of(context).padding.bottom + 12,
-            ),
-            decoration: BoxDecoration(
-              color: context.c.surface,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, -5),
-                ),
-              ],
-            ),
-            child: Row(
+          _header(),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _chatController,
-                    decoration: InputDecoration(
-                      hintText: 'Posez une question...',
-                      hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 14),
-                      filled: true,
-                      fillColor: context.c.surfaceAlt,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
-                        borderSide: BorderSide.none,
+                _card(
+                  child: Column(
+                    children: [
+                      Text('1 kilo coûte', style: _text(19, c.ink2)),
+                      FittedBox(child: Text('${Fmt.grouped(price)} F', style: _text(52, c.ink, FontWeight.w900))),
+                      Text(
+                        points.isNotEmpty ? 'Prix officiel de ${_monthName(points.last.date)}' : 'Prix estimé, pas encore vérifié',
+                        textAlign: TextAlign.center,
+                        style: _text(16, c.ink2),
                       ),
-                    ),
-                    onSubmitted: (_) => _sendMessage(),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                GestureDetector(
-                  onTap: _sendMessage,
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: const BoxDecoration(
-                      color: AppColors.primary,
-                      shape: BoxShape.circle,
+                const SizedBox(height: 14),
+                if (history.isLoading)
+                  const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+                else if (points.length < 2)
+                  _card(
+                    child: Column(
+                      children: [
+                        Icon(Icons.help_outline_rounded, size: 56, color: c.ink2),
+                        const SizedBox(height: 8),
+                        Text('Pas assez de vrais prix pour dire s\'il monte ou s\'il baisse.',
+                            textAlign: TextAlign.center, style: _text(19, c.ink)),
+                      ],
                     ),
-                    child: const Icon(Icons.send, color: Colors.white, size: 20),
+                  )
+                else ...[
+                  _trend(points),
+                  const SizedBox(height: 14),
+                  _card(child: PriceChart(points: points, color: c.accent)),
+                  const SizedBox(height: 14),
+                  _extremes(points),
+                ],
+                const SizedBox(height: 14),
+                _card(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Combien vaut votre récolte ?', style: _text(20, c.ink, FontWeight.w800)),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _stock,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (_) => setState(() {}),
+                        style: _text(26, c.ink, FontWeight.w800),
+                        decoration: const InputDecoration(hintText: '0', suffixText: 'kg'),
+                      ),
+                      if (quantity > 0) ...[
+                        const SizedBox(height: 12),
+                        FittedBox(child: Text('≈ ${Fmt.grouped(quantity * price)} F', style: _text(36, c.accent, FontWeight.w900))),
+                      ],
+                    ],
                   ),
                 ),
+                const SizedBox(height: 14),
+                PillButton(label: 'Demander à Naatal IA', icon: Icons.mic_rounded, expand: true, onPressed: () => context.go('/ai')),
               ],
             ),
           ),
@@ -563,45 +133,117 @@ class _PriceAnalysisScreenState extends ConsumerState<PriceAnalysisScreen> {
     );
   }
 
-  Widget _buildTimeframeButton(int days, String label) {
-    final isSelected = _selectedDays == days;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          setState(() {
-            _selectedDays = days;
-          });
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            color: isSelected ? context.c.accent : context.c.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected ? context.c.accent : context.c.line,
-            ),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: AppColors.primary.withValues(alpha: 0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    )
-                  ]
-                : [],
-          ),
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: isSelected ? Colors.white : context.c.ink2,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+  /// Compare le dernier prix à celui d'environ trois mois avant.
+  Widget _trend(List<PricePoint> points) {
+    final c = context.c;
+    final last = points.last;
+    final limit = last.date.subtract(const Duration(days: 80));
+    final before = points.lastWhere((p) => !p.date.isAfter(limit), orElse: () => points.first);
+    final change = before.price > 0 ? (last.price - before.price) / before.price * 100 : 0.0;
+    final (IconData icon, String words, Color color) = change > 5
+        ? (Icons.trending_up_rounded, 'Le prix monte', c.accent)
+        : change < -5
+            ? (Icons.trending_down_rounded, 'Le prix baisse', c.clay)
+            : (Icons.trending_flat_rounded, 'Le prix bouge peu', c.ink2);
+    return _card(
+      child: Column(
+        children: [
+          Icon(icon, size: 72, color: color),
+          Text(words, textAlign: TextAlign.center, style: _text(28, color, FontWeight.w900)),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _dated(before),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Icon(Icons.arrow_forward_rounded, size: 30, color: c.ink2),
               ),
-            ),
+              _dated(last),
+            ],
           ),
-        ),
+        ],
       ),
     );
   }
+
+  Widget _dated(PricePoint p) => Flexible(
+        child: Column(
+          children: [
+            Text('${Fmt.grouped(p.price)} F', style: _text(22, context.c.ink, FontWeight.w800)),
+            Text(_monthName(p.date), textAlign: TextAlign.center, style: _text(14, context.c.ink2)),
+          ],
+        ),
+      );
+
+  /// Le mois le moins cher et le mois le plus cher sur un an.
+  Widget _extremes(List<PricePoint> points) {
+    final since = points.last.date.subtract(const Duration(days: 365));
+    final year = points.where((p) => p.date.isAfter(since)).toList();
+    final low = year.reduce((a, b) => b.price < a.price ? b : a);
+    final high = year.reduce((a, b) => b.price > a.price ? b : a);
+    Widget tile(String label, PricePoint p, Color color) => Expanded(
+          child: _card(
+            child: Column(
+              children: [
+                Text(label, textAlign: TextAlign.center, style: _text(16, context.c.ink2)),
+                FittedBox(child: Text('${Fmt.grouped(p.price)} F', style: _text(28, color, FontWeight.w900))),
+                Text(_monthName(p.date), textAlign: TextAlign.center, style: _text(14, context.c.ink2)),
+              ],
+            ),
+          ),
+        );
+    return Row(
+      children: [
+        tile('Le moins cher', low, context.c.clay),
+        const SizedBox(width: 12),
+        tile('Le plus cher', high, context.c.accent),
+      ],
+    );
+  }
+
+  Widget _header() => Stack(
+        children: [
+          SizedBox(height: 210, width: double.infinity, child: ProductPhoto(names: [widget.productName])),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.black.withValues(alpha: 0.2), Colors.black.withValues(alpha: 0.8)],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 8,
+            left: 8,
+            child: IconButton.filled(
+              style: IconButton.styleFrom(backgroundColor: Colors.black45),
+              icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+              onPressed: () => context.pop(),
+            ),
+          ),
+          Positioned(
+            bottom: 18,
+            left: 20,
+            right: 20,
+            child: Text(widget.productName, style: _text(34, Colors.white, FontWeight.w900)),
+          ),
+        ],
+      );
+
+  TextStyle _text(double size, Color color, [FontWeight weight = FontWeight.w600]) =>
+      TextStyle(fontSize: size, color: color, fontWeight: weight);
+
+  Widget _card({required Widget child}) => Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: context.c.surface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: context.c.line),
+        ),
+        child: child,
+      );
 }

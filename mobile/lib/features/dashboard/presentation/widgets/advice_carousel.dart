@@ -11,16 +11,16 @@ import '../../../inventory/data/models/stock_item.dart';
 import '../../data/models/dashboard_data.dart';
 
 import '../../../../ui/ui.dart';
-const _imgField = 'assets/images/onboarding_agriculture_1784459495811.jpg';
-const _imgMarket = 'assets/images/onboarding_market_1784459514097.jpg';
-const _imgTech = 'assets/images/onboarding_tech_1784459505530.jpg';
-const _imgPeanut = 'assets/images/arachide_recolte.jpg';
-const _imgTomato = 'assets/images/tomates_recolte.jpg';
-const _imgMil = 'assets/images/mil.jpg';
-const _imgCrowd = 'assets/images/onboarding_2.jpg';
-const _imgTablet = 'assets/images/onboarding_3.jpg';
+const _imgField = 'assets/images/onboarding_agriculture_1784459495811.webp';
+const _imgMarket = 'assets/images/onboarding_market_1784459514097.webp';
+const _imgTech = 'assets/images/onboarding_tech_1784459505530.webp';
+const _imgPeanut = 'assets/images/arachide_recolte.webp';
+const _imgTomato = 'assets/images/tomates_recolte.webp';
+const _imgMil = 'assets/images/mil.webp';
+const _imgCrowd = 'assets/images/onboarding_2.webp';
+const _imgTablet = 'assets/images/onboarding_3.webp';
 
-String _dedicated(String key) => 'assets/images/conseils/$key.jpg';
+String _dedicated(String key) => 'assets/images/conseils/$key.webp';
 
 /// Un conseil : s'ouvre sur la page concernée quand on appuie sur la carte.
 class AdviceTip {

@@ -8,6 +8,7 @@ import '../../../../shared/utils/data_refresh.dart';
 import '../../../../ui/ui.dart';
 import '../../data/agriculture_provider.dart';
 import '../../data/models/crop.dart';
+import '../harvest_lock.dart';
 
 /// Formate une date en français sans intl (compatible Web et mobile sans locale pack).
 String _formatFrenchDate(String? dateStr, {bool short = false}) {
@@ -47,8 +48,7 @@ class CropDetailScreen extends ConsumerStatefulWidget {
 
 class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
   late String _currentStatus;
-  final List<CropActivity> _localAddedActivities = [];
-  final List<CropHarvest> _localAddedHarvests = [];
+  bool _showAllActivities = false;
 
   @override
   void initState() {
@@ -77,17 +77,11 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
     );
     final crop = serverCrop ?? widget.crop;
 
-    // Fusion des activités serveur et des activités ajoutées localement dans la session
-    final allActivities = <CropActivity>[
-      ...crop.activities,
-      ..._localAddedActivities.where((a) => !crop.activities.any((sa) => sa.id == a.id)),
-    ]..sort((a, b) => (b.parsedDate ?? DateTime(1970)).compareTo(a.parsedDate ?? DateTime(1970)));
-
-    // Fusion des récoltes serveur et des récoltes ajoutées localement dans la session
-    final allHarvests = <CropHarvest>[
-      ...crop.harvests,
-      ..._localAddedHarvests.where((h) => !crop.harvests.any((sh) => sh.id == h.id)),
-    ]..sort((a, b) => (b.parsedDate ?? DateTime(1970)).compareTo(a.parsedDate ?? DateTime(1970)));
+    // La liste vient uniquement du serveur (rechargée après chaque ajout) : une copie locale l'affichait en double
+    final allActivities = [...crop.activities]
+      ..sort((a, b) => (b.parsedDate ?? DateTime(1970)).compareTo(a.parsedDate ?? DateTime(1970)));
+    final allHarvests = [...crop.harvests]
+      ..sort((a, b) => (b.parsedDate ?? DateTime(1970)).compareTo(a.parsedDate ?? DateTime(1970)));
 
     final progress = _calculateGrowthProgress(crop);
     final isHarvested = _currentStatus.toLowerCase() == 'harvested' || crop.status.toLowerCase() == 'harvested';
@@ -99,37 +93,28 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
           _buildSliverAppBar(crop, isHarvested),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 32 + MediaQuery.paddingOf(context).bottom),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // 1. Actions rapides (Images d'abord)
-                  _buildPhotoActions(crop),
-                  const SizedBox(height: 18),
-
-                  // 2. Cycle & Calendrier cultural
                   _buildGrowthCard(crop, progress, isHarvested),
+                  const SizedBox(height: 18),
+                  _buildPhotoActions(crop),
+                  const SizedBox(height: 10),
+                  _buildLink(Icons.post_add_rounded, 'Autre travail', () => _showAddActivityDialog(context, crop)),
+                  const SizedBox(height: 8),
+                  if (allHarvests.isNotEmpty) ...[
+                    _buildHarvestsCard(allHarvests),
+                    const SizedBox(height: 14),
+                  ],
+                  _buildActivitiesCard(allActivities),
                   const SizedBox(height: 14),
-
-                  // 2. Récoltes déjà enregistrées
-                  _buildHarvestsCard(crop, allHarvests, isHarvested),
-                  const SizedBox(height: 14),
-
-                  // 3. Activités & Travaux réels (enregistrés via l'API)
-                  _buildActivitiesCard(crop, allActivities),
-                  const SizedBox(height: 14),
-
-                  // 4. Santé & Suivi phytosanitaire
-                  _buildSanitaryCard(crop),
-                  const SizedBox(height: 14),
-
-                  // 5. Commercialisation & Marchés
-                  _buildMarketCard(crop),
-                  const SizedBox(height: 14),
-
-                  // 6. Conseil Naatal IA
-                  _buildAiCard(crop),
-                  const SizedBox(height: 20),
+                  if (crop.guideSlug != null && crop.guideSlug!.isNotEmpty)
+                    _buildLink(Icons.menu_book_rounded, 'Comment la cultiver', () => context.push('/agriculture/guides/${crop.guideSlug}')),
+                  _buildLink(Icons.storefront_rounded, 'Prix au marché', () => context.go('/markets')),
+                  _buildLink(Icons.notifications_active_rounded, 'Me prévenir du prix', () => _showCreatePriceAlertDialog(context, crop)),
+                  _buildLink(Icons.mic_rounded, 'Demander à Naatal IA', () => context.go('/ai')),
+                  const SizedBox(height: 10),
 
                   // 7. Supprimer la culture
                   SizedBox(
@@ -152,7 +137,6 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: _buildBottomBar(crop, isHarvested),
     );
   }
 
@@ -254,19 +238,19 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
                     crop.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.3),
+                    style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.3),
                   ),
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      const Icon(Icons.location_on_rounded, color: Colors.white70, size: 14),
+                      const Icon(Icons.location_on_rounded, color: Colors.white, size: 20),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
                           crop.location.isNotEmpty ? crop.location : 'Parcelle d\'exploitation',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w500),
+                          style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600),
                         ),
                       ),
                     ],
@@ -297,9 +281,9 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: color),
+          Icon(icon, size: 18, color: color),
           const SizedBox(width: 4),
-          Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w800)),
+          Text(label, style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w800)),
         ],
       ),
     );
@@ -316,9 +300,9 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: Colors.white70),
+          Icon(icon, size: 18, color: Colors.white),
           const SizedBox(width: 4),
-          Text(label, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+          Text(label, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -327,13 +311,17 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
   // ────────────────────────── 0. Actions rapides photo ──────────────────────────
 
   Widget _buildPhotoActions(Crop crop) {
+    final isHarvested = crop.status.toLowerCase() == 'harvested' || crop.harvests.isNotEmpty;
+    final daysRemaining = crop.daysToHarvest;
+    final bool isHarvestReady = !isHarvested && (daysRemaining == null || daysRemaining <= 0);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Actions de la parcelle',
+          'Qu\'avez-vous fait ?',
           style: TextStyle(
-            fontSize: 16,
+            fontSize: 22,
             fontWeight: FontWeight.w800,
             color: context.c.ink,
           ),
@@ -343,7 +331,7 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
           children: [
             Expanded(
               child: PhotoTile(
-                imageAsset: 'assets/images/ui/ui_arroser.jpg',
+                imageAsset: 'assets/images/ui/ui_arroser.webp',
                 label: 'Arroser',
                 icon: Icons.water_drop_rounded,
                 height: 110,
@@ -358,7 +346,7 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: PhotoTile(
-                imageAsset: 'assets/images/ui/ui_engrais.jpg',
+                imageAsset: 'assets/images/ui/ui_engrais.webp',
                 label: 'Engrais',
                 icon: Icons.grain_rounded,
                 height: 110,
@@ -377,7 +365,7 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
           children: [
             Expanded(
               child: PhotoTile(
-                imageAsset: 'assets/images/ui/ui_traiter.jpg',
+                imageAsset: 'assets/images/ui/ui_traiter.webp',
                 label: 'Traiter',
                 icon: Icons.health_and_safety_rounded,
                 height: 110,
@@ -391,12 +379,24 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: PhotoTile(
-                imageAsset: 'assets/images/ui/ui_recolter_geste.jpg',
-                label: 'Récolter',
-                icon: Icons.agriculture_rounded,
-                height: 110,
-                onTap: () => _showHarvestDialog(context),
+              child: Opacity(
+                opacity: (isHarvested || isHarvestReady) ? 1.0 : 0.45,
+                child: PhotoTile(
+                  imageAsset: 'assets/images/ui/ui_recolter_geste.webp',
+                  label: isHarvested ? 'En Stock' : 'Récolter',
+                  icon: isHarvested
+                      ? Icons.inventory_2_rounded
+                      : (isHarvestReady ? Icons.agriculture_rounded : Icons.lock_clock_rounded),
+                  badge: (!isHarvested && !isHarvestReady && daysRemaining != null)
+                      ? 'J-$daysRemaining'
+                      : null,
+                  height: 110,
+                  onTap: isHarvested
+                      ? () => context.push('/stock')
+                      : (isHarvestReady
+                          ? () => _showHarvestDialog(context)
+                          : () => showHarvestLockedNotice(context, crop)),
+                ),
               ),
             ),
           ],
@@ -412,7 +412,6 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
     required IconData icon,
   }) {
     final costController = TextEditingController();
-    final descController = TextEditingController();
 
     showModalBottomSheet(
       context: context,
@@ -458,8 +457,8 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Enregistrer $label', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: context.c.ink)),
-                          Text(crop.name, style: TextStyle(fontSize: 13, color: context.c.ink2, fontWeight: FontWeight.w500)),
+                          Text(label, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: context.c.ink)),
+                          Text(crop.name, style: TextStyle(fontSize: 17, color: context.c.ink2, fontWeight: FontWeight.w600)),
                         ],
                       ),
                     ),
@@ -471,27 +470,16 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
                   ],
                 ),
                 const SizedBox(height: 16),
+                Text('Combien ça a coûté ?', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: context.c.ink)),
+                const SizedBox(height: 8),
                 TextField(
                   controller: costController,
                   keyboardType: TextInputType.number,
+                  style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
                   decoration: InputDecoration(
-                    labelText: 'Coût en FCFA (optionnel)',
-                    labelStyle: const TextStyle(fontSize: 13),
-                    hintText: '0 FCFA',
-                    prefixIcon: const Icon(Icons.payments_outlined, size: 18),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: descController,
-                  decoration: InputDecoration(
-                    labelText: 'Note ou observation (optionnel)',
-                    labelStyle: const TextStyle(fontSize: 13),
-                    hintText: 'Ex: engrais NPK, dose habituelle',
-                    prefixIcon: const Icon(Icons.edit_note_rounded, size: 20),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    hintText: '0',
+                    suffixText: 'FCFA',
+                    prefixIcon: const Icon(Icons.payments_outlined, size: 30),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
@@ -505,7 +493,7 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
                       final dateStr = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
                       final rawCost = costController.text.trim().replaceAll(' ', '').replaceAll(',', '.');
                       final cost = double.tryParse(rawCost);
-                      final desc = descController.text.trim().isNotEmpty ? descController.text.trim() : label;
+                      final desc = label;
 
                       final messenger = ScaffoldMessenger.of(context);
                       final nav = Navigator.of(ctx);
@@ -520,20 +508,6 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
                         );
 
                         if (!mounted) return;
-
-                        setState(() {
-                          _localAddedActivities.add(
-                            CropActivity(
-                              id: 'local_${now.millisecondsSinceEpoch}',
-                              cropId: crop.id,
-                              activityType: type,
-                              description: desc,
-                              date: dateStr,
-                              cost: cost,
-                              createdAt: now.toIso8601String(),
-                            ),
-                          );
-                        });
 
                         refreshAfterDataChange(ref);
                         nav.pop();
@@ -567,7 +541,7 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
                       elevation: 0,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     ),
-                    child: Text('Valider $label', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                    child: const Text('Valider', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 21)),
                   ),
                 ),
               ],
@@ -578,48 +552,55 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
     );
   }
 
-  // ────────────────────────── 1. Cycle & Calendrier ──────────────────────────
+  // ────────────────────────── 1. Quand récolter ──────────────────────────
 
+  /// La question que se pose le producteur : « dans combien de temps je récolte ? »
+  /// Un gros chiffre, une barre qui avance de la pousse à la récolte, et les deux dates.
   Widget _buildGrowthCard(Crop crop, double? progress, bool isHarvested) {
+    final c = context.c;
     final days = crop.daysToHarvest;
-    final progressVal = isHarvested ? 1.0 : (progress ?? 0.0);
-    final percent = (progressVal * 100).toInt();
-
-    final caption = isHarvested
-        ? 'Cycle achevé'
+    final ready = isHarvested || (days != null && days <= 0);
+    final (String big, String small) = isHarvested
+        ? ('Récoltée', '')
         : days == null
-            ? 'Dates à renseigner'
-            : days < 0
-                ? 'Récolte attendue il y a ${-days} j'
-                : days == 0
-                    ? 'Récolte aujourd\'hui'
-                    : 'Récolte dans $days j';
+            ? ('?', 'Date de récolte inconnue')
+            : days > 0
+                ? ('$days', days == 1 ? 'jour avant la récolte' : 'jours avant la récolte')
+                : ('Prête', 'Vous pouvez récolter');
+    final dates = TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.ink2);
 
-    return _cardContainer(
-      title: 'Cycle cultural',
-      trailing: Text(
-        isHarvested ? '100%' : (progress == null ? '—' : '$percent%'),
-        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: context.c.accent),
-      ),
+    return _card(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: progressVal,
-              minHeight: 8,
-              backgroundColor: context.c.surfaceAlt,
-              valueColor: AlwaysStoppedAnimation<Color>(context.c.accent),
-            ),
+          Text(big, style: TextStyle(fontSize: 56, height: 1.1, fontWeight: FontWeight.w900, color: c.accent)),
+          if (small.isNotEmpty)
+            Text(small, textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: c.ink)),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Icon(Icons.grass_rounded, size: 32, color: c.accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(9),
+                  child: LinearProgressIndicator(
+                    value: isHarvested ? 1.0 : (progress ?? 0.0),
+                    minHeight: 18,
+                    backgroundColor: c.surfaceAlt,
+                    color: c.accent,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Icon(Icons.agriculture_rounded, size: 32, color: ready ? c.accent : c.ink2),
+            ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _stageColumn('Semis', _formatFrenchDate(crop.plantingDate, short: true), CrossAxisAlignment.start),
-              _stageColumn('État', caption, CrossAxisAlignment.center, isHighlight: true),
-              _stageColumn('Récolte prévue', _formatFrenchDate(crop.expectedHarvestDate, short: true), CrossAxisAlignment.end),
+              Flexible(child: Text(_formatFrenchDate(crop.plantingDate, short: true), style: dates)),
+              Flexible(child: Text(_formatFrenchDate(crop.expectedHarvestDate, short: true), textAlign: TextAlign.end, style: dates)),
             ],
           ),
         ],
@@ -627,255 +608,82 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
     );
   }
 
-  Widget _stageColumn(String label, String value, CrossAxisAlignment align, {bool isHighlight = false}) {
-    return Column(
-      crossAxisAlignment: align,
-      children: [
-        Text(label, style: TextStyle(fontSize: 11, color: context.c.ink2, fontWeight: FontWeight.w500)),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w600,
-            color: isHighlight ? context.c.accent : context.c.ink,
-          ),
-        ),
-      ],
-    );
-  }
+  // ────────────────────────── 2. Ce qui a été récolté ──────────────────────────
 
-  // ────────────────────────── 2. Récoltes enregistrées ──────────────────────────
-
-  Widget _buildHarvestsCard(Crop crop, List<CropHarvest> harvests, bool isHarvested) {
-    final double totalHarvested = harvests.fold<double>(0, (sum, h) => sum + h.quantity);
-    final primaryUnit = harvests.isNotEmpty ? harvests.first.unit : 'kg';
-
-    return _cardContainer(
-      title: 'Récoltes enregistrées',
-      tag: harvests.isNotEmpty ? '${harvests.length}' : null,
-      trailing: TextButton.icon(
-        onPressed: () => _showHarvestDialog(context),
-        icon: Icon(Icons.add_rounded, size: 16, color: context.c.accent),
-        label: Text('Ajouter', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.c.accent)),
-        style: TextButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildHarvestsCard(List<CropHarvest> harvests) {
+    final totals = <String, double>{};
+    for (final h in harvests) {
+      totals[h.unit] = (totals[h.unit] ?? 0) + h.quantity;
+    }
+    final text = totals.entries
+        .map((e) => '${e.value.toStringAsFixed(e.value.truncateToDouble() == e.value ? 0 : 1)} ${e.key}')
+        .join(' + ');
+    return _card(
+      child: Row(
         children: [
-          if (harvests.isNotEmpty) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.agriculture_rounded, size: 20, color: context.c.accent),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Total récolté : ${totalHarvested.toStringAsFixed(totalHarvested.truncateToDouble() == totalHarvested ? 0 : 1)} $primaryUnit',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.c.accent),
-                    ),
-                  ),
-                ],
-              ),
+          _roundIcon(Icons.inventory_2_rounded),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Récolté', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: context.c.ink2)),
+                Text(text, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: context.c.ink)),
+              ],
             ),
-            for (final h in harvests) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(
-                  color: context.c.bg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.grey.withValues(alpha: 0.1)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(Icons.inventory_2_rounded, size: 18, color: context.c.accent),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                '${h.quantity.toStringAsFixed(h.quantity.truncateToDouble() == h.quantity ? 0 : 1)} ${h.unit}',
-                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: context.c.ink),
-                              ),
-                              Text(
-                                _formatFrenchDate(h.date, short: true),
-                                style: TextStyle(fontSize: 11, color: context.c.ink2),
-                              ),
-                            ],
-                          ),
-                          if (h.notes.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              h.notes,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11.5, color: context.c.ink2),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ] else ...[
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: context.c.bg,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline_rounded, size: 20, color: context.c.ink2),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      isHarvested
-                          ? 'Cette culture est marquée récoltée, mais aucune pesée détaillée n\'a été enregistrée.'
-                          : 'Aucune récolte enregistrée pour le moment. Enregistrez la pesée dès la coupe pour incrémenter le stock.',
-                      style: TextStyle(fontSize: 12, color: context.c.ink2, height: 1.4),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ],
       ),
     );
   }
 
-  // ────────────────────────── 3. Activités & Travaux réels ──────────────────────────
+  // ────────────────────────── 3. Travaux faits ──────────────────────────
 
-  Widget _buildActivitiesCard(Crop crop, List<CropActivity> activities) {
-    return _cardContainer(
-      title: 'Activités & travaux',
-      tag: activities.isNotEmpty ? '${activities.length}' : null,
-      trailing: TextButton.icon(
-        onPressed: () => _showAddActivityDialog(context, crop),
-        icon: Icon(Icons.add_rounded, size: 16, color: context.c.accent),
-        label: Text('Ajouter', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.c.accent)),
-        style: TextButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-        ),
-      ),
+  Widget _buildActivitiesCard(List<CropActivity> activities) {
+    final c = context.c;
+    final shown = _showAllActivities ? activities : activities.take(3).toList();
+    return _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (activities.isNotEmpty) ...[
-            for (final act in activities) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(
-                  color: context.c.bg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.grey.withValues(alpha: 0.1)),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(_activityIcon(act.activityType), size: 18, color: context.c.accent),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                _readableActivityType(act.activityType),
-                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: context.c.ink),
-                              ),
-                              Text(
-                                _formatFrenchDate(act.date, short: true),
-                                style: TextStyle(fontSize: 11, color: context.c.ink2),
-                              ),
-                            ],
-                          ),
-                          if (act.description.isNotEmpty) ...[
-                            const SizedBox(height: 3),
-                            Text(
-                              act.description,
-                              style: TextStyle(fontSize: 12, color: context.c.ink2, height: 1.3),
-                            ),
-                          ],
-                          if (act.cost != null && act.cost! > 0) ...[
-                            const SizedBox(height: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: context.c.surfaceAlt,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                '${_formatFcfa(act.cost!)} F (dépense enregistrée)',
-                                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: context.c.ink),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ] else ...[
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: context.c.bg,
-                borderRadius: BorderRadius.circular(12),
-              ),
+          Text('Mes travaux', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: c.ink)),
+          if (activities.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text('Rien pour le moment', style: TextStyle(fontSize: 17, color: c.ink2)),
+            ),
+          for (final a in shown)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
               child: Row(
                 children: [
-                  Icon(Icons.assignment_outlined, size: 20, color: context.c.ink2),
-                  const SizedBox(width: 10),
+                  _roundIcon(_activityIcon(a.activityType)),
+                  const SizedBox(width: 14),
                   Expanded(
-                    child: Text(
-                      'Aucune intervention enregistrée sur cette parcelle. Notez vos arrosages, engrais et traitements pour suivre vos coûts.',
-                      style: TextStyle(fontSize: 12, color: context.c.ink2, height: 1.4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_activityName(a.activityType), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: c.ink)),
+                        Text(_formatFrenchDate(a.date, short: true), style: TextStyle(fontSize: 15, color: c.ink2)),
+                      ],
                     ),
                   ),
+                  if (a.cost != null && a.cost! > 0)
+                    Text('${_formatFcfa(a.cost!)} F', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.clay)),
                 ],
               ),
             ),
-          ],
+          if (activities.length > 3)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: TextButton(
+                onPressed: () => setState(() => _showAllActivities = !_showAllActivities),
+                child: Text(
+                  _showAllActivities ? 'Voir moins' : 'Voir tout (${activities.length})',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.accent),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -893,278 +701,69 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
     return Icons.event_note_rounded;
   }
 
-  String _readableActivityType(String type) {
-    final t = type.toLowerCase();
-    if (t == 'irrigation') return 'Irrigation / Arrosage';
-    if (t == 'fertilisation') return 'Fertilisation / Engrais';
-    if (t == 'traitement') return 'Traitement phytosanitaire';
-    if (t == 'desherbage') return 'Désherbage / Sarclage';
-    if (t == 'semis') return 'Semis / Repiquage';
-    if (t == 'recolte') return 'Récolte';
-    if (t == 'buttage') return 'Buttage';
-    return type.isNotEmpty ? '${type[0].toUpperCase()}${type.substring(1)}' : 'Intervention';
+  /// Un seul mot courant par travail.
+  String _activityName(String type) {
+    const names = {
+      'irrigation': 'Arrosage',
+      'fertilisation': 'Engrais',
+      'traitement': 'Traitement',
+      'desherbage': 'Désherbage',
+      'semis': 'Semis',
+      'recolte': 'Récolte',
+      'buttage': 'Buttage',
+      'autre': 'Autre travail',
+    };
+    final known = names[type.toLowerCase()];
+    if (known != null) return known;
+    return type.isNotEmpty ? '${type[0].toUpperCase()}${type.substring(1)}' : 'Travail';
   }
 
-  // ────────────────────────── 4. Suivi phytosanitaire ──────────────────────────
+  // ────────────────────────── Éléments communs ──────────────────────────
 
-  Widget _buildSanitaryCard(Crop crop) {
-    final hasGuide = crop.guideSlug != null && crop.guideSlug!.isNotEmpty;
+  Widget _roundIcon(IconData icon) => Container(
+        width: 52,
+        height: 52,
+        decoration: BoxDecoration(color: context.c.accent.withValues(alpha: 0.12), shape: BoxShape.circle),
+        child: Icon(icon, size: 30, color: context.c.accent),
+      );
 
-    return _cardContainer(
-      title: 'Santé phytosanitaire',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(Icons.verified_user_rounded, size: 18, color: context.c.accent),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Parcelle sous contrôle', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: context.c.ink)),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Aucune alerte sanitaire ou parasitaire majeure n\'a été signalée pour cette culture à ${crop.location.isNotEmpty ? crop.location : "votre zone"}.',
-                      style: TextStyle(fontSize: 12, color: context.c.ink2, height: 1.35),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (hasGuide) ...[
-            const SizedBox(height: 12),
-            InkWell(
-              onTap: () => context.push('/agriculture/guides/${crop.guideSlug}'),
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    Text(
-                      'Consulter la fiche technique de référence',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.c.accent),
-                    ),
-                    SizedBox(width: 4),
-                    Icon(Icons.arrow_forward_rounded, size: 14, color: context.c.accent),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  // ────────────────────────── 5. Commercialisation ──────────────────────────
-
-  Widget _buildMarketCard(Crop crop) {
-    return _cardContainer(
-      title: 'Marchés & Commercialisation',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => context.go('/markets'),
-                  icon: const Icon(Icons.storefront_rounded, size: 16),
-                  label: const Text('Consulter les marchés'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: context.c.accent,
-                    side: BorderSide(color: context.c.accent),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _showCreatePriceAlertDialog(context, crop),
-                  icon: const Icon(Icons.notifications_active_rounded, size: 16),
-                  label: const Text('Alerte de prix'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: context.c.ink,
-                    side: BorderSide(color: Colors.grey.withValues(alpha: 0.3)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ────────────────────────── 6. Conseil IA ──────────────────────────
-
-  Widget _buildAiCard(Crop crop) {
-    return Material(
-      color: context.c.surface,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: () => context.go('/ai'),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.primary.withValues(alpha: 0.15)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(Icons.auto_awesome_rounded, size: 20, color: context.c.accent),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Besoin d\'un conseil agronomique ?', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: context.c.ink)),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Demandez à Naatal IA des recommandations personnalisées pour ${crop.name}.',
-                      style: TextStyle(fontSize: 11.5, color: context.c.ink2, height: 1.3),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right_rounded, color: context.c.ink2, size: 20),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ────────────────────────── BottomBar ──────────────────────────
-
-  Widget _buildBottomBar(Crop crop, bool isHarvested) {
-    return SafeArea(
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+  Widget _card({required Widget child}) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           color: context.c.surface,
-          border: Border(top: BorderSide(color: Colors.grey.withValues(alpha: 0.15))),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 10,
-              offset: const Offset(0, -4),
-            ),
-          ],
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: context.c.line),
         ),
-        child: Row(
-          children: [
-            Expanded(
-              flex: 1,
-              child: SizedBox(
-                height: 56,
-                child: OutlinedButton.icon(
-                  onPressed: () => _showAddActivityDialog(context, crop),
-                  icon: const Icon(Icons.post_add_rounded, size: 20),
-                  label: const Text('Activité'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: context.c.accent,
-                    side: BorderSide(color: context.c.accent, width: 1.5),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 2,
-              child: SizedBox(
-                height: 56,
-                child: ElevatedButton.icon(
-                  onPressed: isHarvested ? () => context.push('/stock') : () => _showHarvestDialog(context),
-                  icon: Icon(isHarvested ? Icons.inventory_2_rounded : Icons.agriculture_rounded, size: 20),
-                  label: Text(isHarvested ? 'Voir en Stock' : 'Enregistrer la récolte'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+        child: child,
+      );
 
-  // ────────────────────────── Helper Container ──────────────────────────
-
-  Widget _cardContainer({required String title, String? tag, Widget? trailing, required Widget child}) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: context.c.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.grey.withValues(alpha: 0.1)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
+  /// Gros bouton sur toute la largeur : une image et trois mots au plus.
+  Widget _buildLink(IconData icon, String label, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Material(
+          color: context.c.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: context.c.line),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
                 children: [
-                  Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: context.c.ink)),
-                  if (tag != null) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(tag, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: context.c.accent)),
-                    ),
-                  ],
+                  _roundIcon(icon),
+                  const SizedBox(width: 14),
+                  Expanded(child: Text(label, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: context.c.ink))),
+                  Icon(Icons.chevron_right_rounded, size: 32, color: context.c.ink2),
                 ],
               ),
-              if (trailing != null) trailing,
-            ],
+            ),
           ),
-          const SizedBox(height: 12),
-          child,
-        ],
-      ),
-    );
-  }
+        ),
+      );
 
   // ────────────────────────── Dialogs ──────────────────────────
 
@@ -1317,20 +916,6 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
                           description: desc,
                           cost: cost,
                         );
-
-                        setState(() {
-                          _localAddedActivities.add(
-                            CropActivity(
-                              id: 'local_${DateTime.now().millisecondsSinceEpoch}',
-                              cropId: crop.id,
-                              activityType: activityType,
-                              description: desc,
-                              date: dateStr,
-                              cost: cost,
-                              createdAt: DateTime.now().toIso8601String(),
-                            ),
-                          );
-                        });
 
                         refreshAfterDataChange(ref);
                         nav.pop();
@@ -1518,21 +1103,7 @@ class _CropDetailScreenState extends ConsumerState<CropDetailScreen> {
 
                         if (!mounted) return;
 
-                        final now = DateTime.now();
-                        final dateStr = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-
-                        setState(() {
-                          _currentStatus = 'harvested';
-                          _localAddedHarvests.add(
-                            CropHarvest(
-                              id: 'local_${now.millisecondsSinceEpoch}',
-                              quantity: qty,
-                              unit: unit,
-                              date: dateStr,
-                              notes: notesController.text.trim(),
-                            ),
-                          );
-                        });
+                        setState(() => _currentStatus = 'harvested');
 
                         refreshAfterDataChange(ref);
                         nav.pop();

@@ -11,6 +11,8 @@ import 'package:latlong2/latlong.dart';
 import '../../core/location/location_access.dart' show locationFixLabel;
 import '../../core/location/senegal_regions.dart';
 import '../../features/dashboard/data/dashboard_provider.dart';
+import '../../features/map/data/parcels.dart';
+import '../../features/map/presentation/widgets/parcel_widgets.dart';
 import '../../features/markets/data/markets_provider.dart';
 import '../../features/profile/data/profile_provider.dart';
 import '../../ui/map_cluster.dart';
@@ -55,6 +57,10 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
   String? _fittedFor;
   bool _locateStarted = false;
   double _zoom = 7.2;
+
+  /// Vue « Mes champs » : le champ ouvert et le dernier cadrage fait.
+  String? _parcelId;
+  String? _fittedParcels;
 
   /// Marchés montrés autour de la personne : ceux à moins de 50 km, les 6 plus proches au plus.
   static const _nearbyKm = 50.0;
@@ -138,6 +144,41 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
     });
   }
 
+  /// Cadre la carte sur les champs de la personne.
+  void _fitParcels(List<Parcel> parcels) {
+    if (parcels.isEmpty) return;
+    final key = [for (final p in parcels) '${p.crop.id}${p.position}'].join();
+    if (_fittedParcels == key) return;
+    _fittedParcels = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        _map.fitCamera(CameraFit.coordinates(
+          coordinates: [for (final p in parcels) p.position],
+          padding: const EdgeInsets.fromLTRB(60, 210, 60, 220),
+          maxZoom: 14,
+        ));
+      } catch (_) {
+        _fittedParcels = null;
+      }
+    });
+  }
+
+  void _openParcel(Parcel parcel) {
+    setState(() => _parcelId = parcel.crop.id);
+    // La balise monte au-dessus de la fiche
+    _map.move(LatLng(parcel.position.latitude - 0.012, parcel.position.longitude), 13.5);
+  }
+
+  void _showFields(bool mine) {
+    ref.read(showMyFieldsProvider.notifier).state = mine;
+    setState(() {
+      _parcelId = null;
+      _fittedParcels = null;
+      _fittedFor = null;
+    });
+  }
+
   double? _km(LatLng? me, LatLng? to) {
     if (me == null || to == null) return null;
     return const Distance().as(LengthUnit.Kilometer, me, to).toDouble();
@@ -156,7 +197,17 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
     final quotesAsync = product == null ? const AsyncValue<List<MarketQuote>>.data([]) : ref.watch(marketQuotesProvider(product));
     final quotes = quotesAsync.valueOrNull ?? const <MarketQuote>[];
     final average = quotes.isEmpty ? 0.0 : quotes.map((q) => q.price).reduce((a, b) => a + b) / quotes.length;
-    if (quotes.isNotEmpty) _fit(quotes, location);
+    final mine = ref.watch(showMyFieldsProvider);
+    final parcels = ref.watch(parcelsProvider);
+    Parcel? openParcel;
+    for (final p in parcels) {
+      if (p.crop.id == _parcelId) openParcel = p;
+    }
+    if (mine) {
+      _fitParcels(parcels);
+    } else if (quotes.isNotEmpty) {
+      _fit(quotes, location);
+    }
     final me = location.position != null && isInSenegal(location.position!) ? location.position : null;
     final region = _profileRegion();
     final initials = ref.watch(profileNotifierProvider).valueOrNull?.initials;
@@ -193,6 +244,9 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
                 interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
                 maxZoom: 17,
                 cameraConstraint: senegalCameraConstraint,
+                onTap: (_, __) {
+                  if (_parcelId != null) setState(() => _parcelId = null);
+                },
                 onPositionChanged: (camera, _) {
                   if ((camera.zoom - _zoom).abs() >= 0.1) setState(() => _zoom = camera.zoom);
                 },
@@ -205,7 +259,7 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
                   markers: [
                     // Les marchés qui se chevaucheraient sont comptés dans une bulle ; en zoomant, ils se séparent
                     for (final cluster in clusterByGrid(
-                      [for (final q in quotes) if (q.position != null) q],
+                      [for (final q in quotes) if (!mine && q.position != null) q],
                       (q) => q.position!,
                       _zoom,
                     ))
@@ -236,6 +290,19 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
                             )),
                           ),
                         ),
+                    // Les champs de la personne : la photo de la culture pointe sur l'endroit
+                    if (mine)
+                      for (final parcel in parcels)
+                        Marker(
+                          point: parcel.position,
+                          width: ParcelPin.markerWidth,
+                          height: ParcelPin.markerHeight,
+                          alignment: Alignment.topCenter,
+                          child: GestureDetector(
+                            onTap: () => _openParcel(parcel),
+                            child: ParcelPin(crop: parcel.crop, selected: parcel.crop.id == _parcelId),
+                          ),
+                        ),
                     // Avatar de la personne, au-dessus des marchés
                     if (me != null)
                       Marker(
@@ -259,7 +326,7 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
             top: MediaQuery.paddingOf(context).top + Space.s,
             child: Row(
               children: [
-                Expanded(
+                if (mine) const Spacer() else Expanded(
                   child: PressScale(
                     onTap: catalog.isEmpty ? null : () => _pickProduct(catalog),
                     semanticLabel: 'Choisir un produit',
@@ -323,11 +390,28 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
               ],
             ),
           ),
-          if (location.error != null)
+          // Le filtre : les marchés, ou seulement mes champs
+          Positioned(
+            left: Space.l,
+            right: Space.l,
+            top: MediaQuery.paddingOf(context).top + 56 + Space.s * 2,
+            child: Glass(
+              strong: true,
+              radius: Radii.pill,
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                children: [
+                  Expanded(child: _ViewButton(icon: Icons.storefront_rounded, label: 'Marchés', selected: !mine, onTap: () => _showFields(false))),
+                  Expanded(child: _ViewButton(icon: Icons.grass_rounded, label: 'Mes champs', selected: mine, onTap: () => _showFields(true))),
+                ],
+              ),
+            ),
+          ),
+          if (location.error != null && !mine)
             Positioned(
               left: Space.l,
               right: Space.l,
-              top: MediaQuery.paddingOf(context).top + 52 + Space.m + Space.s,
+              top: MediaQuery.paddingOf(context).top + 52 + Space.m + Space.s + 66,
               child: Glass(
                 strong: true,
                 radius: Radii.m,
@@ -348,8 +432,21 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
                 ),
               ),
             ),
+          if (mine)
+            Positioned(
+              left: Space.m,
+              right: Space.m,
+              bottom: MediaQuery.paddingOf(context).bottom + Space.m,
+              child: openParcel != null
+                  ? ParcelCard(
+                      key: ValueKey(openParcel.crop.id),
+                      parcel: openParcel,
+                      onClose: () => setState(() => _parcelId = null),
+                    )
+                  : ParcelStrip(parcels: parcels, onPick: _openParcel),
+            ),
           // Classement : feuille déplaçable
-          DraggableScrollableSheet(
+          if (!mine) DraggableScrollableSheet(
             initialChildSize: 0.34,
             minChildSize: 0.16,
             maxChildSize: 0.86,
@@ -382,6 +479,39 @@ class _MarketsScreenState extends ConsumerState<MarketsScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ViewButton extends StatelessWidget {
+  const _ViewButton({required this.icon, required this.label, required this.selected, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return PressScale(
+      onTap: onTap,
+      semanticLabel: label,
+      child: Container(
+        height: 48,
+        decoration: BoxDecoration(
+          color: selected ? c.accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(Radii.pill),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: selected ? c.onAccent : c.ink, size: 24),
+            const SizedBox(width: Space.s),
+            Text(label, style: T.body(color: selected ? c.onAccent : c.ink, weight: 800)),
+          ],
+        ),
       ),
     );
   }

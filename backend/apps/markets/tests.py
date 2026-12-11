@@ -148,9 +148,9 @@ class PriceSummaryEndpointsTests(TestCase):
         self.m1 = Market.objects.create(name='Marché A', region='Thiès', location_gps='14.79,-16.93')
         self.m2 = Market.objects.create(name='Marché B', region='Dakar')
         day = lambda n: self.today - timezone.timedelta(days=n)
-        Price.objects.create(market=self.m1, product_name='Oignon', price=400, date=day(2))
-        Price.objects.create(market=self.m1, product_name='Oignon', price=420, date=day(0))
-        Price.objects.create(market=self.m2, product_name='Oignon', price=380, date=day(1))
+        Price.objects.create(market=self.m1, product_name='Oignon', price=400, date=day(2), source='releve')
+        Price.objects.create(market=self.m1, product_name='Oignon', price=420, date=day(0), source='releve')
+        Price.objects.create(market=self.m2, product_name='Oignon', price=380, date=day(1), source='releve')
         Price.objects.create(market=self.m1, product_name='Riz', price=999, date=day(0))
 
     def test_latest_requires_product(self):
@@ -173,6 +173,10 @@ class PriceSummaryEndpointsTests(TestCase):
     def test_history_can_be_limited_to_one_market(self):
         series = self.client.get(f'/api/markets/prices/history/?product=Oignon&market={self.m1.id}').json()
         self.assertEqual([p['price'] for p in series], [400.0, 420.0])
+
+    def test_estimated_prices_never_draw_a_curve(self):
+        Price.objects.create(market=self.m1, product_name='Gombo', price=700, date=self.today)  # source « generated »
+        self.assertEqual(self.client.get('/api/markets/prices/history/?product=Gombo').json(), [])
 
     def test_history_is_empty_without_data(self):
         self.assertEqual(self.client.get('/api/markets/prices/history/?product=Inconnu').json(), [])

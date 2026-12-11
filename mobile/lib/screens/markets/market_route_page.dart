@@ -7,11 +7,16 @@ import '../../ui/map_tiles.dart';
 import '../../ui/ui.dart';
 import 'market_page_data.dart';
 
-/// Le trajet tracé sur la carte entre la position de la personne et le marché, en voiture ou à pied.
+/// Le trajet tracé sur la carte entre la position de la personne et un marché (ou son champ), en voiture ou à pied.
 class MarketRoutePage extends StatefulWidget {
-  const MarketRoutePage({super.key, required this.market, required this.route, required this.origin});
+  const MarketRoutePage({super.key, this.market, this.title, this.destinationPin, required this.route, required this.origin})
+      : assert(market != null || title != null);
 
-  final MarketOverview market;
+  final MarketOverview? market;
+
+  /// Titre et balise d'arrivée quand on ne va pas à un marché.
+  final String? title;
+  final Widget? destinationPin;
   final MarketRoute route;
   final LatLng origin;
 
@@ -35,7 +40,7 @@ class _MarketRoutePageState extends State<MarketRoutePage> {
       backgroundColor: c.bg,
       appBar: AppBar(
         backgroundColor: c.bg,
-        title: Text(widget.market.name, style: T.title(color: c.ink)),
+        title: Text(widget.title ?? widget.market!.name, style: T.title(color: c.ink)),
       ),
       body: Column(
         children: [
@@ -73,10 +78,11 @@ class _MarketRoutePageState extends State<MarketRoutePage> {
                           ),
                           Marker(
                             point: widget.route.destination,
-                            width: 56,
-                            height: MapPin.heightFor(44),
+                            width: widget.destinationPin == null ? 56 : 78,
+                            height: widget.destinationPin == null ? MapPin.heightFor(44) : MapPin.heightFor(62) * 1.2,
                             alignment: Alignment.topCenter,
-                            child: MapPin(color: NaatalColors.light.domainMarches, child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 22)),
+                            child: widget.destinationPin ??
+                                MapPin(color: NaatalColors.light.domainMarches, child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 22)),
                           ),
                         ],
                       ),
@@ -114,6 +120,67 @@ class _MarketRoutePageState extends State<MarketRoutePage> {
                   mode == null ? '' : '${Fmt.decimal(mode.distanceKm)} km · ${_car ? 'en voiture' : 'à pied'}',
                   style: T.body(color: c.ink2, weight: 600),
                 ),
+                if (_car && mode != null && mode.trafficLabel != null) ...[
+                  const SizedBox(height: Space.m),
+                  Builder(
+                    builder: (context) {
+                      final trafficColor = mode.trafficLevel == 'heavy'
+                          ? c.clay
+                          : (mode.trafficLevel == 'moderate' ? const Color(0xFFD97706) : c.accent);
+                      return Container(
+                        padding: const EdgeInsets.all(Space.m),
+                        decoration: BoxDecoration(
+                          color: trafficColor.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(Radii.m),
+                          border: Border.all(color: trafficColor.withValues(alpha: 0.3)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.traffic_rounded, size: 20, color: trafficColor),
+                                const SizedBox(width: Space.s),
+                                Expanded(
+                                  child: Text(
+                                    mode.trafficLabel ?? 'Trafic',
+                                    style: T.body(color: trafficColor, weight: 800),
+                                  ),
+                                ),
+                                if (mode.delayMinutes != null && mode.delayMinutes! > 0)
+                                  Text(
+                                    '+${mode.delayMinutes} min',
+                                    style: T.caption(color: trafficColor, weight: 800),
+                                  ),
+                              ],
+                            ),
+                            if (mode.minutesMin != null && mode.minutesMax != null) ...[
+                              const SizedBox(height: Space.xs),
+                              Text(
+                                'Fourchette estimée : ${mode.minutesMin} à ${mode.minutesMax} min',
+                                style: T.caption(color: c.ink, weight: 600),
+                              ),
+                            ],
+                            if (mode.trafficStatus != null && mode.trafficStatus!.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                mode.trafficStatus!,
+                                style: T.caption(color: c.ink2, weight: 500),
+                              ),
+                            ],
+                            if (mode.minutesFreeFlow != null && mode.delayMinutes != null && mode.delayMinutes! > 0) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Durée théorique sans aucun trafic : ${mode.minutesFreeFlow} min',
+                                style: T.caption(color: c.ink2.withValues(alpha: 0.7), weight: 500),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ],
             ),
           ),

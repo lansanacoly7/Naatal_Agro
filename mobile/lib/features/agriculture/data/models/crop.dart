@@ -68,6 +68,10 @@ class Crop {
   final String status;
   final double areaSize;
   final String location;
+
+  /// Position exacte du champ ; null tant que la personne ne l'a pas montrée sur la carte.
+  final double? latitude;
+  final double? longitude;
   final String? guideId;
   final String? guideSlug;
   final String? guideName;
@@ -83,6 +87,8 @@ class Crop {
     required this.status,
     required this.areaSize,
     required this.location,
+    this.latitude,
+    this.longitude,
     this.guideId,
     this.guideSlug,
     this.guideName,
@@ -92,14 +98,16 @@ class Crop {
 
   factory Crop.fromJson(Map<String, dynamic> json) {
     return Crop(
-      id: json['id'] ?? '',
-      name: json['name'] ?? '',
-      cropType: json['crop_type'] ?? '',
-      plantingDate: json['planting_date'] ?? '',
-      expectedHarvestDate: json['expected_harvest_date'] ?? '',
-      status: json['status'] ?? 'active',
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      cropType: json['crop_type']?.toString() ?? '',
+      plantingDate: json['planting_date']?.toString() ?? '',
+      expectedHarvestDate: json['expected_harvest_date']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'active',
       areaSize: double.tryParse(json['area_size']?.toString() ?? '0') ?? 0.0,
-      location: json['location'] ?? '',
+      location: json['location']?.toString() ?? '',
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
       guideId: json['guide']?.toString(),
       guideSlug: json['guide_slug']?.toString(),
       guideName: json['guide_name']?.toString(),

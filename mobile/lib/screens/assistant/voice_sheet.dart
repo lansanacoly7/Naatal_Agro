@@ -3,50 +3,52 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/ai/data/ai_provider.dart';
 import '../../features/ai/data/services/voice_service.dart';
 import '../../ui/ui.dart';
 
-/// Panneau vocal de Naatal IA : le texte apparaît PENDANT que la personne parle, et se corrige au fil de la phrase.
-/// À la fin, elle voit ce qui a été compris et choisit : envoyer, ou recommencer.
+/// Panneau vocal de Naatal IA, pensé pour quelqu'un qui ne lit pas : on appuie sur le micro, on parle, et quand on se
+/// tait le message part tout seul. Rien à lire, rien à relire ; une action (dépense, vente…) reste confirmée ensuite
+/// par OUI ou NON dans la discussion.
+///
+/// Le son est gardé sur le téléphone puis envoyé EN UNE FOIS : une coupure réseau ne fait rien perdre, il suffit de
+/// renvoyer sans reparler.
 class VoiceSheet extends ConsumerStatefulWidget {
   const VoiceSheet({super.key, required this.onSend});
 
-  /// Reçoit le texte confirmé par la personne.
+  /// Reçoit ce que la personne a dit.
   final ValueChanged<String> onSend;
 
   @override
   ConsumerState<VoiceSheet> createState() => _VoiceSheetState();
 }
 
-enum _Phase { starting, listening, finishing, confirm, error }
+enum _Phase { starting, listening, sending, error }
 
-class _VoiceSheetState extends ConsumerState<VoiceSheet> with SingleTickerProviderStateMixin {
-  /// Un morceau de son est envoyé toutes les ~1,5 s ; en dessous de cette taille, rien d'audible n'est envoyé.
-  static const _flushEvery = Duration(milliseconds: 1500);
-  static const _minChunkBytes = 8000;
-  static const _maxChunkBytes = 200000;
+class _VoiceSheetState extends ConsumerState<VoiceSheet> {
+  static const _bytesPerSecond = 32000; // 16 kHz, 16 bits, mono
+  static const _silenceToStop = _bytesPerSecond * 2; // 2 secondes de silence après avoir parlé
+  static const _maxBytes = _bytesPerSecond * 30;
+  static const _minBytes = _bytesPerSecond ~/ 2;
+  static const _speechFloor = 600.0; // en dessous, ce n'est que le bruit de fond
 
-  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat(reverse: true);
-
-  final BytesBuilder _pending = BytesBuilder(copy: false);
-  final String _session = '${DateTime.now().microsecondsSinceEpoch}-${math.Random().nextInt(1 << 30)}';
+  final BytesBuilder _sound = BytesBuilder();
   StreamSubscription<Uint8List>? _sub;
-  Timer? _timer;
-  int _seq = 0;
-  bool _inFlight = false;
+  Timer? _deaf;
   _Phase _phase = _Phase.starting;
-  String _live = '';
-  String? _heard;
+  Uint8List? _recorded; // gardé pour pouvoir renvoyer sans reparler
   String? _error;
+  double _level = 0;
+  double _noise = double.infinity;
+  bool _spoke = false;
+  int _silence = 0;
 
   // Gardés dès l'ouverture : `ref` ne doit plus être lu une fois le panneau fermé
   late final VoiceService _voice = ref.read(voiceServiceProvider);
   late final AiRepository _repo = ref.read(aiRepositoryProvider);
-
-  String get _language => ref.read(aiLanguageProvider).toLowerCase().startsWith('wo') ? 'wo' : 'fr';
 
   @override
   void initState() {
@@ -56,192 +58,212 @@ class _VoiceSheetState extends ConsumerState<VoiceSheet> with SingleTickerProvid
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _deaf?.cancel();
     _sub?.cancel();
-    _pulse.dispose();
     _voice.stopLive();
     super.dispose();
   }
 
   Future<void> _start() async {
-    _pending.clear();
-    _seq = 0;
-    _live = '';
-    _heard = null;
+    _sound.clear();
+    _recorded = null;
     _error = null;
+    _level = 0;
+    _noise = double.infinity;
+    _spoke = false;
+    _silence = 0;
     setState(() => _phase = _Phase.starting);
+    await _voice.stopSpeaking(); // le micro ne doit pas entendre la réponse précédente
     final stream = await _voice.startLive();
     if (!mounted) return;
     if (stream == null) {
-      setState(() {
-        _phase = _Phase.error;
-        _error = 'Impossible d\'activer le micro. Vérifiez les autorisations de l\'appareil.';
-      });
+      _fail('Le micro est bloqué. Autorisez le micro, puis réessayez.');
       return;
     }
-    _sub = stream.listen(_pending.add);
-    _timer = Timer.periodic(_flushEvery, (_) => _flush());
+    _sub = stream.listen(_hear);
+    // Certains téléphones ouvrent le micro sans jamais envoyer de son : on le dit au lieu d'attendre sans fin
+    _deaf = Timer(const Duration(seconds: 6), () {
+      if (mounted && _phase == _Phase.listening && _sound.isEmpty) {
+        _stopMic();
+        _fail('Le micro ne marche pas. Réessayez.');
+      }
+    });
+    HapticFeedback.mediumImpact();
     setState(() => _phase = _Phase.listening);
   }
 
-  /// Envoie le son reçu depuis le dernier envoi ; la réponse est tout le texte compris depuis le début.
-  Future<void> _flush() async {
-    if (_inFlight || _phase != _Phase.listening || _pending.length < _minChunkBytes) return;
-    _inFlight = true;
-    try {
-      final chunk = _take();
-      final result = await _repo.sendLiveChunk(session: _session, seq: _seq++, pcm: chunk, language: _language);
-      if (mounted && _phase == _Phase.listening && result.text.isNotEmpty) setState(() => _live = result.text);
-    } catch (_) {
-      // Le texte en direct peut manquer un instant : le texte final, lui, est calculé sur tout l'enregistrement
-    } finally {
-      _inFlight = false;
+  /// Reçoit un morceau de son : mesure le volume et s'arrête tout seul quand la personne se tait.
+  void _hear(Uint8List chunk) {
+    if (_phase != _Phase.listening || chunk.length < 2) return;
+    _sound.add(chunk);
+    final volume = _volume(chunk);
+    _noise = math.min(_noise, math.max(volume, 50));
+    final speaking = volume > math.max(_speechFloor, math.min(_noise * 3, 3000));
+    if (speaking) {
+      _spoke = true;
+      _silence = 0;
+    } else if (_spoke) {
+      _silence += chunk.length;
     }
+    setState(() => _level = (volume / 5000).clamp(0.0, 1.0));
+    if ((_spoke && _silence >= _silenceToStop) || _sound.length >= _maxBytes) _finish();
   }
 
-  Uint8List _take() {
-    final all = _pending.takeBytes();
-    if (all.length <= _maxChunkBytes) return all;
-    _pending.add(Uint8List.sublistView(all, _maxChunkBytes));
-    return Uint8List.sublistView(all, 0, _maxChunkBytes);
+  /// Volume moyen (valeur efficace) d'un morceau de son PCM 16 bits.
+  static double _volume(Uint8List chunk) {
+    final data = ByteData.sublistView(chunk);
+    final samples = chunk.length ~/ 2;
+    var sum = 0.0;
+    for (var i = 0; i < samples; i++) {
+      final s = data.getInt16(i * 2, Endian.little).toDouble();
+      sum += s * s;
+    }
+    return math.sqrt(sum / samples);
+  }
+
+  void _stopMic() {
+    _deaf?.cancel();
+    unawaited(_sub?.cancel());
+    unawaited(_voice.stopLive());
   }
 
   Future<void> _finish() async {
     if (_phase != _Phase.listening) return;
-    _timer?.cancel();
-    setState(() => _phase = _Phase.finishing);
-    await _voice.stopLive();
-    unawaited(_sub?.cancel());
-    // On laisse finir l'envoi en cours pour que les morceaux restent dans l'ordre
-    for (var i = 0; i < 40 && _inFlight; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+    _stopMic();
+    HapticFeedback.mediumImpact();
+    final pcm = _sound.takeBytes();
+    if (pcm.length < _minBytes) {
+      _fail('Je n\'ai rien entendu. Parlez plus près du téléphone.');
+      return;
     }
+    _recorded = wavFromPcm(pcm);
+    await _send();
+  }
+
+  Future<void> _send() async {
+    final audio = _recorded;
+    if (audio == null) return;
+    setState(() => _phase = _Phase.sending);
+    final language = ref.read(aiLanguageProvider).toLowerCase().startsWith('wo') ? 'wo' : 'fr';
     try {
-      while (_pending.length > _maxChunkBytes) {
-        await _repo.sendLiveChunk(session: _session, seq: _seq++, pcm: _take(), language: _language);
-      }
-      final result = await _repo.sendLiveChunk(
-            session: _session, seq: _seq++, pcm: _pending.takeBytes(), language: _language, isFinal: true);
+      final text = (await _repo.transcribeAudio(audio, language: language)).trim();
       if (!mounted) return;
-      final text = result.text.trim();
-      if (text.isEmpty) throw const VoiceException('Je n\'ai rien entendu. Rapprochez-vous du micro et réessayez.');
-      setState(() {
-        _heard = text;
-        _phase = _Phase.confirm;
-      });
+      if (text.isEmpty) throw const VoiceException('Je n\'ai rien entendu. Parlez plus près du téléphone.');
+      Navigator.pop(context);
+      widget.onSend(text);
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _phase = _Phase.error;
-        _error = e is VoiceException ? e.message : 'La transcription a échoué. Réessayez ou écrivez votre message.';
-      });
+      _fail(e is VoiceException ? e.message : 'Le message n\'est pas parti. Réessayez.');
     }
   }
 
-  Future<void> _cancel() async {
-    _timer?.cancel();
-    unawaited(_sub?.cancel());
-    await _voice.stopLive();
-    if (mounted) Navigator.pop(context);
+  void _fail(String message) => setState(() {
+        _phase = _Phase.error;
+        _error = message;
+      });
+
+  void _cancel() {
+    _stopMic();
+    Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final listening = _phase == _Phase.listening;
-    final shown = _heard ?? _live;
+    final failed = _phase == _Phase.error;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.xxl, Space.xl, Space.xxl, Space.xl),
+      padding: const EdgeInsets.fromLTRB(Space.xxl, Space.s, Space.xxl, Space.xl),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              AnimatedBuilder(
-                animation: _pulse,
-                builder: (context, _) {
-                  final scale = listening ? 1.0 + _pulse.value * 0.18 : 1.0;
-                  return Transform.scale(
-                    scale: scale,
-                    child: Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(color: listening ? c.accent : c.surfaceAlt, shape: BoxShape.circle),
-                      child: _phase == _Phase.finishing || _phase == _Phase.starting
-                          ? Padding(padding: const EdgeInsets.all(16), child: CircularProgressIndicator(strokeWidth: 2.5, color: c.ink2))
-                          : Icon(listening ? Icons.mic_rounded : Icons.check_rounded, color: listening ? c.onAccent : c.accent, size: 30),
-                    ),
-                  );
+          Align(
+            alignment: Alignment.centerRight,
+            child: IconButton(tooltip: 'Fermer', iconSize: 30, icon: const Icon(Icons.close_rounded), onPressed: _cancel),
+          ),
+          // Le rond grossit avec la voix : la personne VOIT que le téléphone l'entend
+          SizedBox(
+            height: 180,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                width: listening ? 130 + _level * 50 : 130,
+                height: listening ? 130 + _level * 50 : 130,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: failed ? c.clay.withValues(alpha: 0.15) : (listening ? c.accent : c.surfaceAlt),
+                ),
+                child: switch (_phase) {
+                  _Phase.starting || _Phase.sending => Center(child: CircularProgressIndicator(color: c.accent, strokeWidth: 5)),
+                  _Phase.listening => Icon(Icons.mic_rounded, size: 72, color: c.onAccent),
+                  _Phase.error => Icon(Icons.mic_off_rounded, size: 64, color: c.clay),
                 },
               ),
-              const SizedBox(width: Space.m),
-              Expanded(
-                child: Text(
-                  switch (_phase) {
-                    _Phase.starting => 'Je prépare le micro…',
-                    _Phase.listening => 'Je vous écoute',
-                    _Phase.finishing => 'Un instant…',
-                    _Phase.confirm => 'J\'ai compris :',
-                    _Phase.error => 'Oups',
-                  },
-                  style: T.title(color: c.ink),
-                ),
-              ),
-              IconButton(tooltip: 'Fermer', icon: const Icon(Icons.close_rounded), onPressed: _cancel),
-            ],
+            ),
           ),
           const SizedBox(height: Space.l),
-          if (_phase == _Phase.error)
-            Container(
-              padding: const EdgeInsets.all(Space.l),
-              decoration: BoxDecoration(
-                color: c.clay.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(Radii.l),
-                border: Border.all(color: c.clay.withValues(alpha: 0.3)),
-              ),
-              child: Text(_error ?? 'Une erreur est survenue.', style: T.body(color: c.clay, weight: 700)),
-            )
-          else
-            // Le texte se construit sous les yeux de la personne, pendant qu'elle parle
-            Container(
-              constraints: const BoxConstraints(minHeight: 120),
-              padding: const EdgeInsets.all(Space.l),
-              decoration: BoxDecoration(
-                color: c.surfaceAlt,
-                borderRadius: BorderRadius.circular(Radii.l),
-                border: Border.all(color: _phase == _Phase.confirm ? c.accent : c.line, width: _phase == _Phase.confirm ? 1.5 : 1),
-              ),
-              child: AnimatedSwitcher(
-                duration: Motion.fast,
-                child: Text(
-                  shown.isEmpty ? 'Parlez, le texte s\'écrit ici…' : shown,
-                  key: ValueKey(shown),
-                  style: T.title(color: shown.isEmpty ? c.ink2 : c.ink).copyWith(fontWeight: shown.isEmpty ? FontWeight.w500 : FontWeight.w700),
-                ),
-              ),
-            ),
+          Text(
+            switch (_phase) {
+              _Phase.starting => 'Un instant…',
+              _Phase.listening => 'Parlez maintenant',
+              _Phase.sending => 'J\'ai entendu…',
+              _Phase.error => _error ?? 'Réessayez.',
+            },
+            textAlign: TextAlign.center,
+            style: T.title(color: failed ? c.clay : c.ink).copyWith(fontSize: failed ? 20 : 26),
+          ),
           const SizedBox(height: Space.xl),
-          if (_phase == _Phase.confirm) ...[
-            PillButton(label: 'Oui, envoyer', icon: Icons.check_rounded, expand: true, onPressed: () {
-              final text = _heard!;
-              Navigator.pop(context);
-              widget.onSend(text);
-            }),
-            const SizedBox(height: Space.s),
-            PillButton(label: 'Non, recommencer', icon: Icons.mic_rounded, variant: PillVariant.secondary, expand: true, onPressed: _start),
-          ] else if (_phase == _Phase.error)
-            PillButton(label: 'Réessayer', icon: Icons.mic_rounded, expand: true, onPressed: _start)
-          else
+          if (failed) ...[
+            if (_recorded != null) ...[
+              PillButton(label: 'Renvoyer', icon: Icons.send_rounded, expand: true, onPressed: _send),
+              const SizedBox(height: Space.s),
+            ],
             PillButton(
-              label: 'J\'ai fini de parler',
-              icon: Icons.stop_rounded,
+              label: 'Parler à nouveau',
+              icon: Icons.mic_rounded,
+              variant: _recorded != null ? PillVariant.secondary : PillVariant.primary,
               expand: true,
-              loading: _phase == _Phase.finishing || _phase == _Phase.starting,
+              onPressed: _start,
+            ),
+          ] else
+            PillButton(
+              label: 'J\'ai fini',
+              icon: Icons.check_rounded,
+              expand: true,
+              loading: !listening,
               onPressed: listening ? _finish : null,
             ),
         ],
       ),
     );
   }
+}
+
+/// Ajoute l'en-tête WAV au son brut (PCM 16 bits, 16 kHz, mono) pour que le service de transcription le lise.
+Uint8List wavFromPcm(Uint8List pcm, {int sampleRate = 16000}) {
+  final header = ByteData(44);
+  void text(int at, String value) {
+    for (var i = 0; i < value.length; i++) {
+      header.setUint8(at + i, value.codeUnitAt(i));
+    }
+  }
+
+  text(0, 'RIFF');
+  header.setUint32(4, 36 + pcm.length, Endian.little);
+  text(8, 'WAVE');
+  text(12, 'fmt ');
+  header.setUint32(16, 16, Endian.little);
+  header.setUint16(20, 1, Endian.little);
+  header.setUint16(22, 1, Endian.little);
+  header.setUint32(24, sampleRate, Endian.little);
+  header.setUint32(28, sampleRate * 2, Endian.little);
+  header.setUint16(32, 2, Endian.little);
+  header.setUint16(34, 16, Endian.little);
+  text(36, 'data');
+  header.setUint32(40, pcm.length, Endian.little);
+  return (BytesBuilder()
+        ..add(header.buffer.asUint8List())
+        ..add(pcm))
+      .takeBytes();
 }

@@ -7,7 +7,7 @@ valident pas la qualité du wolof.
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase
+from django.test import override_settings, SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
 from apps.ai_assistant import dialogue, language, llm
@@ -107,6 +107,7 @@ class UnusableAnswerFlowTests(SimpleTestCase):
         self.assertIn("mon solde", unavailable_notice(llm.UNUSABLE))
 
 
+@override_settings(AI_WOLOF_GENERATION=True)
 class ConversationLanguageTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username='p6b', phone='+221770600067', password='Motdepasse#2026')

@@ -14,7 +14,7 @@ Map<String, dynamic> _apiResponse() => {
         {'title': 'Semis', 'description': 'Semis du mil', 'date': '15\nOCT', 'phase': 'Mil'},
       ],
       'featuredProducts': [
-        {'id': 'p1', 'name': 'Oignon', 'category': 'LÉGUME', 'price': 400.0, 'trend_percentage': -3.0, 'imageAsset': 'assets/images/products/oignon.png'},
+        {'id': 'p1', 'name': 'Oignon', 'category': 'LÉGUME', 'price': 400.0, 'trend_percentage': -3.0, 'imageAsset': 'assets/images/products/oignon.webp'},
       ],
     };
 

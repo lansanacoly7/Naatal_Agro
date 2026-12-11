@@ -26,7 +26,7 @@ RE_LIST_REMINDERS = re.compile(
 
 RE_WEATHER = re.compile(
     r"\bm[ée]t[ée]o\b|\bva[- ]t[- ]il\s+pleuvoir\b|\bil\s+va\s+pleuvoir\b|\bquel\s+temps\s+fait[- ]il\b"
-    r"|\bfait[- ]il\s+(?:chaud|froid)\b",
+    r"|\bfait[- ]il\s+(?:chaud|froid)\b|\bpleut[- ]il\b|\bpluie\s+c['’]est\s+quand\b|\bquand\s+(?:va[- ]t[- ]il\s+pleuvoir|vient\s+la\s+pluie)\b",
     re.IGNORECASE,
 )
 RE_WEATHER_PLACE = re.compile(r"\b(?:[àa]|de|du|pour|sur|au|en|chez)\s+([A-ZÀ-Ý][\w'’ -]{1,40}?)(?=\s*(?:[?.!,]|$))")

@@ -119,7 +119,7 @@ class _FinancesScreenState extends ConsumerState<FinancesScreen> {
                   }).toList();
                   if (shown.isEmpty) {
                     return EmptyState(
-                      imageAsset: 'assets/images/ui/ui_depenses.jpg',
+                      imageAsset: 'assets/images/ui/ui_depenses.webp',
                       icon: Icons.receipt_long_rounded,
                       title: list.isEmpty ? 'Aucune opération' : 'Rien dans cette catégorie',
                       message: list.isEmpty

@@ -139,7 +139,14 @@ String _spoken(MarketOverview m, DateTime now, MarketRoute? route) {
   final open = m.isOpenAt(now);
   if (open != null) parts.add('${open ? 'Il est ouvert' : 'Il est fermé'} en ce moment. Il ouvre à ${_hour(m.openingTime)} et ferme à ${_hour(m.closingTime)}.');
   if (m.featuredProducts.isNotEmpty) parts.add('Produits phares : ${m.featuredProducts.map((p) => p.name).join(', ')}.');
-  if (route?.car != null) parts.add('En voiture, ${durationWords(route!.car!.minutes)}.');
+  if (route?.car != null) {
+    final car = route!.car!;
+    if (car.trafficLabel != null && car.delayMinutes != null && car.delayMinutes! > 0) {
+      parts.add('En voiture, ${durationWords(car.minutes)} (${car.trafficLabel!.toLowerCase()}).');
+    } else {
+      parts.add('En voiture, ${durationWords(car.minutes)}.');
+    }
+  }
   if (route?.foot != null) parts.add('À pied, ${durationWords(route!.foot!.minutes)}.');
   parts.add('${_updatedWords(m.lastUpdate, now)}.');
   return parts.join(' ');
@@ -295,6 +302,10 @@ class _ModeTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final trafficColor = mode?.trafficLevel == 'heavy'
+        ? c.clay
+        : (mode?.trafficLevel == 'moderate' ? const Color(0xFFD97706) : c.accent);
+
     return Container(
       padding: const EdgeInsets.all(Space.m),
       decoration: BoxDecoration(color: c.surfaceAlt, borderRadius: BorderRadius.circular(Radii.m)),
@@ -305,7 +316,33 @@ class _ModeTile extends StatelessWidget {
           const SizedBox(height: Space.s),
           Text(label, style: T.caption(color: c.ink2, weight: 700)),
           Text(mode == null ? 'Indisponible' : durationWords(mode!.minutes), style: T.title(color: c.ink)),
-          if (mode != null) Text('${Fmt.decimal(mode!.distanceKm)} km', style: T.caption(color: c.ink2, weight: 600)),
+          if (mode != null) ...[
+            Text('${Fmt.decimal(mode!.distanceKm)} km', style: T.caption(color: c.ink2, weight: 600)),
+            if (mode!.trafficLabel != null) ...[
+              const SizedBox(height: 3),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(color: trafficColor, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      mode!.delayMinutes != null && mode!.delayMinutes! > 0
+                          ? '+${mode!.delayMinutes} min trafic'
+                          : (mode!.trafficLabel ?? 'Trafic fluide'),
+                      style: T.caption(color: trafficColor, weight: 700),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
         ],
       ),
     );

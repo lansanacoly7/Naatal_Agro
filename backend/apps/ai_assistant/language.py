@@ -34,6 +34,7 @@ ndox suuxat suuxatal fattali fattaliku kompoos ngelaw taw tawat
 xam xamul xamuma amul amuma amna am naa nanu nu dem dëkk ñëw wax waxal
 yaakaar yaa topp toppal sax saxal yokk yokkal wàññi wanni
 mbind lekk lekkal ndaw mag
+laa wara jëfandikoo nanga feebar jangoro kañ kañ mboq gerte
 """.split())
 
 # Mots wolof dont la forme existe en français : poids faible, ils ne décident jamais seuls

@@ -51,10 +51,14 @@ class CulturesScreen extends ConsumerStatefulWidget {
 }
 
 class _CulturesScreenState extends ConsumerState<CulturesScreen> {
+  int? _chosen; // onglet touché par la personne ; tant qu'elle n'a rien touché, il dépend de ses cultures
+
+  /// Sans aucune culture, la page s'ouvre sur « Découvrir » : « Mon exploitation » serait vide.
   int _tab = 0;
 
   @override
   Widget build(BuildContext context) {
+    _tab = _chosen ?? ((ref.watch(cropsProvider).valueOrNull?.isEmpty ?? false) ? 1 : 0);
     return Scaffold(
       backgroundColor: context.c.bg,
       body: SafeArea(
@@ -99,7 +103,7 @@ class _CulturesScreenState extends ConsumerState<CulturesScreen> {
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 250),
                 child: _tab == 0
-                    ? _MyFarm(key: const ValueKey('farm'), onDiscover: () => setState(() => _tab = 1))
+                    ? _MyFarm(key: const ValueKey('farm'), onDiscover: () => setState(() => _chosen = 1))
                     : const _Discover(key: ValueKey('discover')),
               ),
             ),
@@ -113,7 +117,7 @@ class _CulturesScreenState extends ConsumerState<CulturesScreen> {
     final selected = _tab == index;
     return Expanded(
       child: GestureDetector(
-        onTap: () => setState(() => _tab = index),
+        onTap: () => setState(() => _chosen = index),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
           padding: const EdgeInsets.symmetric(vertical: 11),
@@ -187,7 +191,7 @@ class _MyFarmState extends ConsumerState<_MyFarm> {
             ],
           ),
           child: EmptyState(
-            imageAsset: 'assets/images/ui/ui_premiere_culture.jpg',
+            imageAsset: 'assets/images/ui/ui_premiere_culture.webp',
             title: 'Votre exploitation est vide',
             message: 'Ajoutez ce que vous cultivez pour suivre vos travaux, vos dates de récolte et les cours des marchés.',
             actionLabel: 'Ajouter ma première culture',

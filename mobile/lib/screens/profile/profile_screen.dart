@@ -11,6 +11,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/location/location_access.dart';
 import '../markets/markets_data.dart' show userLocationProvider;
 import '../../features/auth/data/auth_provider.dart';
+import '../../features/map/data/parcels.dart' show showMyFieldsProvider;
 import '../../features/profile/data/notifications_provider.dart';
 import '../../features/profile/data/profile_provider.dart';
 import '../../features/profile/domain/profile_model.dart';
@@ -91,7 +92,7 @@ class _LocationRowState extends ConsumerState<_LocationRow> with WidgetsBindingO
   }
 }
 
-/// Profil : identité, exploitation, préférences, sécurité et données personnelles.
+/// Profil : qui je suis, mes quatre rubriques en images, trois réglages ; le reste est rangé dans « Mon compte ».
 /// Rien n'est affiché qui ne soit réellement pris en charge par l'application.
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -101,7 +102,6 @@ class ProfileScreen extends ConsumerWidget {
     final c = context.c;
     final profile = ref.watch(profileNotifierProvider);
     final unread = ref.watch(unreadNotificationsCountProvider);
-    final reduced = ref.watch(effectsReducedProvider);
 
     return LargeTitleScaffold(
       title: 'Profil',
@@ -131,104 +131,60 @@ class ProfileScreen extends ConsumerWidget {
                   padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
                   child: _IdentityCard(profile: p, onEdit: () => showNaatalSheet<void>(context, builder: (ctx) => _EditProfileSheet(profile: p))),
                 ),
-                const SectionHeader('Mon exploitation'),
-                GroupedList(
-                  children: [
-                    GroupedRow(
-                      leading: IconTile(icon: Icons.eco_rounded, color: c.accent),
-                      title: 'Mes cultures',
-                      value: '${p.cropsCount}',
-                      chevron: true,
-                      onTap: () => context.go('/agriculture'),
-                    ),
-                    GroupedRow(
-                      leading: IconTile(icon: Icons.inventory_2_rounded, color: c.slate),
-                      title: 'Mon stock',
-                      chevron: true,
-                      onTap: () => context.push('/stock'),
-                    ),
-                    GroupedRow(
-                      leading: IconTile(icon: Icons.account_balance_wallet_rounded, color: c.clay),
-                      title: 'Mes finances',
-                      chevron: true,
-                      onTap: () => context.push('/finances'),
-                    ),
-                  ],
+                const SizedBox(height: Space.xl),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
+                  child: GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 1.1,
+                    children: [
+                      _HomeTile(
+                        image: 'assets/images/ui/ui_cultures.webp',
+                        label: 'Mes cultures',
+                        badge: p.cropsCount > 0 ? '${p.cropsCount}' : null,
+                        onTap: () => context.go('/agriculture'),
+                      ),
+                      _HomeTile(
+                        image: 'assets/images/ui/ui_premiere_culture.webp',
+                        label: 'Mes champs',
+                        onTap: () {
+                          ref.read(showMyFieldsProvider.notifier).state = true;
+                          context.go('/markets');
+                        },
+                      ),
+                      _HomeTile(image: 'assets/images/ui/ui_stock.webp', label: 'Mon stock', onTap: () => context.push('/stock')),
+                      _HomeTile(image: 'assets/images/ui/ui_depenses.webp', label: 'Mon argent', onTap: () => context.push('/finances')),
+                    ],
+                  ),
                 ),
-                const SectionHeader('Préférences'),
+                const SectionHeader('Réglages'),
                 GroupedList(
                   children: [
                     GroupedRow(
                       leading: IconTile(icon: Icons.notifications_rounded, color: c.accent),
-                      title: 'Notifications',
-                      subtitle: 'Alertes dans l\'application',
-                      value: unread > 0 ? '$unread non lue${unread > 1 ? 's' : ''}' : null,
+                      title: 'Mes messages',
+                      value: unread > 0 ? '$unread nouveau${unread > 1 ? 'x' : ''}' : null,
                       valueColor: c.clay,
                       chevron: true,
                       onTap: () => context.push('/notifications'),
                     ),
                     const _LocationRow(),
                     GroupedRow(
-                      leading: IconTile(icon: Icons.speed_rounded, color: c.slate),
-                      title: 'Effets réduits',
-                      subtitle: 'Moins de flou et d\'animations : plus fluide sur un téléphone modeste',
-                      trailing: Switch.adaptive(
-                        value: reduced,
-                        activeTrackColor: c.accent,
-                        onChanged: (v) {
-                          HapticFeedback.selectionClick();
-                          ref.read(effectsReducedProvider.notifier).set(v);
-                        },
-                      ),
-                    ),
-                    GroupedRow(
                       leading: IconTile(icon: Icons.contrast_rounded, color: c.slate),
-                      title: 'Apparence',
-                      subtitle: 'Clair, sombre, ou comme votre téléphone',
+                      title: 'Clair ou sombre',
                       value: appearanceLabel(ref.watch(themeModeProvider)),
                       chevron: true,
                       onTap: () => showNaatalSheet<void>(context, builder: (ctx) => const _AppearanceSheet()),
                     ),
-                    GroupedRow(
-                      leading: IconTile(icon: Icons.language_rounded, color: c.slate),
-                      title: 'Langue',
-                      subtitle: 'Le wolof n\'est pas encore disponible',
-                      value: 'Français',
-                    ),
                   ],
                 ),
-                const SectionHeader('Sécurité et données'),
-                GroupedList(
-                  children: [
-                    GroupedRow(
-                      leading: IconTile(icon: Icons.lock_rounded, color: c.accent),
-                      title: 'Changer le mot de passe',
-                      chevron: true,
-                      onTap: () => showNaatalSheet<void>(context, builder: (ctx) => const _ChangePasswordSheet()),
-                    ),
-                    const _ExportDataRow(),
-                    GroupedRow(
-                      leading: IconTile(icon: Icons.policy_rounded, color: c.slate),
-                      title: 'Politique de confidentialité',
-                      chevron: true,
-                      onTap: () => showNaatalSheet<void>(context, builder: (ctx) => const _PolicySheet()),
-                    ),
-                    GroupedRow(
-                      leading: IconTile(icon: Icons.photo_library_rounded, color: c.slate),
-                      title: 'Crédits photos',
-                      subtitle: 'Auteurs et licences des images',
-                      chevron: true,
-                      onTap: () => showNaatalSheet<void>(context, builder: (ctx) => const _PhotoCreditsSheet()),
-                    ),
-                    GroupedRow(
-                      leading: IconTile(icon: Icons.delete_forever_rounded, color: c.clay),
-                      title: 'Supprimer mon compte',
-                      subtitle: 'Efface définitivement toutes vos données',
-                      chevron: true,
-                      onTap: () => showNaatalSheet<void>(context, builder: (ctx) => const _DeleteAccountSheet()),
-                    ),
-                  ],
-                ),
+                const SizedBox(height: Space.l),
+                const _AccountSection(),
                 const SizedBox(height: Space.xl),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
@@ -262,7 +218,148 @@ class ProfileScreen extends ConsumerWidget {
       ],
     );
   }
+}
 
+/// Une grande image qu'on touche : on la reconnaît sans lire.
+class _HomeTile extends StatelessWidget {
+  const _HomeTile({required this.image, required this.label, required this.onTap, this.badge});
+
+  final String image;
+  final String label;
+  final String? badge;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return PressScale(
+      onTap: onTap,
+      semanticLabel: label,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(image, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: c.surfaceAlt)),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.transparent, Color(0xD9000000)],
+                  stops: [0.45, 1],
+                ),
+              ),
+            ),
+            if (badge != null)
+              Positioned(
+                top: 10,
+                right: 10,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 36),
+                  height: 36,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(18)),
+                  child: Text(badge!, style: TextStyle(color: c.onAccent, fontSize: 18, fontWeight: FontWeight.w900)),
+                ),
+              ),
+            Positioned(
+              left: 14,
+              right: 14,
+              bottom: 12,
+              child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Mot de passe, données personnelles, mentions : repliés, pour ne pas encombrer la page.
+class _AccountSection extends ConsumerStatefulWidget {
+  const _AccountSection();
+
+  @override
+  ConsumerState<_AccountSection> createState() => _AccountSectionState();
+}
+
+class _AccountSectionState extends ConsumerState<_AccountSection> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final reduced = ref.watch(effectsReducedProvider);
+    return Column(
+      children: [
+        GroupedList(
+          children: [
+            GroupedRow(
+              leading: IconTile(icon: Icons.manage_accounts_rounded, color: c.slate),
+              title: 'Mon compte',
+              subtitle: 'Mot de passe, mes données',
+              trailing: Icon(_open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: c.ink2),
+              onTap: () => setState(() => _open = !_open),
+            ),
+          ],
+        ),
+        if (_open) ...[
+          const SizedBox(height: Space.s),
+          GroupedList(
+            children: [
+              GroupedRow(
+                leading: IconTile(icon: Icons.lock_rounded, color: c.accent),
+                title: 'Changer le mot de passe',
+                chevron: true,
+                onTap: () => showNaatalSheet<void>(context, builder: (ctx) => const _ChangePasswordSheet()),
+              ),
+              GroupedRow(
+                leading: IconTile(icon: Icons.speed_rounded, color: c.slate),
+                title: 'Effets réduits',
+                subtitle: 'Plus fluide sur un téléphone modeste',
+                trailing: Switch.adaptive(
+                  value: reduced,
+                  activeTrackColor: c.accent,
+                  onChanged: (v) {
+                    HapticFeedback.selectionClick();
+                    ref.read(effectsReducedProvider.notifier).set(v);
+                  },
+                ),
+              ),
+              GroupedRow(
+                leading: IconTile(icon: Icons.language_rounded, color: c.slate),
+                title: 'Langue',
+                subtitle: 'Le wolof n\'est pas encore disponible',
+                value: 'Français',
+              ),
+              const _ExportDataRow(),
+              GroupedRow(
+                leading: IconTile(icon: Icons.policy_rounded, color: c.slate),
+                title: 'Politique de confidentialité',
+                chevron: true,
+                onTap: () => showNaatalSheet<void>(context, builder: (ctx) => const _PolicySheet()),
+              ),
+              GroupedRow(
+                leading: IconTile(icon: Icons.photo_library_rounded, color: c.slate),
+                title: 'Crédits photos',
+                chevron: true,
+                onTap: () => showNaatalSheet<void>(context, builder: (ctx) => const _PhotoCreditsSheet()),
+              ),
+              GroupedRow(
+                leading: IconTile(icon: Icons.delete_forever_rounded, color: c.clay),
+                title: 'Supprimer mon compte',
+                subtitle: 'Efface définitivement toutes vos données',
+                chevron: true,
+                onTap: () => showNaatalSheet<void>(context, builder: (ctx) => const _DeleteAccountSheet()),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 /// Squelette fidèle à la page : carte d'identité puis trois groupes de lignes.
@@ -419,6 +516,7 @@ class _AppearanceSheet extends ConsumerWidget {
   }
 }
 
+/// Qui je suis, en grand : mon rond avec mes initiales, mon nom, mon village, et un bouton pour corriger.
 class _IdentityCard extends StatelessWidget {
   const _IdentityCard({required this.profile, required this.onEdit});
 
@@ -432,66 +530,61 @@ class _IdentityCard extends StatelessWidget {
       onTap: onEdit,
       scale: 0.99,
       semanticLabel: 'Modifier mon profil',
-      child: AuroraBackground(
-      borderRadius: BorderRadius.circular(28),
-      child: Padding(
+      child: Container(
+        width: double.infinity,
         padding: const EdgeInsets.all(Space.xl),
+        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(30), border: Border.all(color: c.line)),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            Stack(
+              clipBehavior: Clip.none,
               children: [
                 Container(
-                  width: 64,
-                  height: 64,
+                  width: 104,
+                  height: 104,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [c.gold, const Color(0xFFF08A6A)])),
-                  child: Text(profile.initials, style: T.number(24, color: const Color(0xFF2B1700))),
+                  child: Text(profile.initials, style: T.number(38, color: const Color(0xFF2B1700))),
                 ),
-                const SizedBox(width: Space.l),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(profile.fullName.isEmpty ? 'Producteur' : profile.fullName, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.title(color: Colors.white)),
-                      const SizedBox(height: 2),
-                      Text(profile.phone, style: T.body(color: Colors.white.withValues(alpha: 0.85))),
-                    ],
+                Positioned(
+                  right: -4,
+                  bottom: -4,
+                  child: Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle, border: Border.all(color: c.surface, width: 3)),
+                    child: Icon(Icons.edit_rounded, color: c.onAccent, size: 20),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: Space.l),
+            const SizedBox(height: Space.m),
+            Text(
+              profile.fullName.isEmpty ? 'Producteur' : profile.fullName,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: c.ink),
+            ),
+            const SizedBox(height: 6),
             Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Expanded(
-                  child: Glass(
-                    style: GlassStyle.onHero,
-                    radius: Radii.pill,
-                    padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: 9),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.place_rounded, size: 16, color: Colors.white),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            profile.location.isEmpty ? 'Région non renseignée' : profile.location,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: T.caption(color: Colors.white, weight: 700),
-                          ),
-                        ),
-                      ],
-                    ),
+                Icon(Icons.place_rounded, size: 20, color: c.accent),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    profile.location.isEmpty ? 'Région non renseignée' : profile.location,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.ink2),
                   ),
                 ),
-                const SizedBox(width: Space.s),
-                PillButton(label: 'Modifier', variant: PillVariant.light, compact: true, onPressed: onEdit),
               ],
             ),
+            const SizedBox(height: 4),
+            Text(profile.phone, style: T.body(color: c.ink2)),
           ],
         ),
-      ),
       ),
     );
   }

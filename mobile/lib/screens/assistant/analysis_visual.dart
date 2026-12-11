@@ -22,10 +22,14 @@ class AnalysisVisualCard extends StatelessWidget {
         (visual[key] as List).isNotEmpty;
   }
 
+  /// `true` pour le bilan d'argent : la carte dit tout, le texte détaillé n'est plus affiché.
+  static bool isBalance(Map<String, dynamic>? visual) => isDrawable(visual) && visual!['style'] == 'balance';
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     if (!isDrawable(visual)) return const SizedBox.shrink();
+    if (isBalance(visual)) return _Balance(items: _maps(visual['items']), categories: _maps(visual['categories']));
     final title = (visual['title'] ?? '').toString();
     final unit = (visual['unit'] ?? '').toString();
 
@@ -343,6 +347,133 @@ class _Levels extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Bilan d'argent en grand : ce qui reste, ce qui est entré, ce qui est sorti, puis où l'argent est parti.
+class _Balance extends StatelessWidget {
+  const _Balance({required this.items, required this.categories});
+
+  /// Dans l'ordre envoyé par le serveur : recettes, dépenses, résultat.
+  final List<Map<String, dynamic>> items;
+  final List<Map<String, dynamic>> categories;
+
+  static IconData _icon(String label) {
+    final l = label.toLowerCase();
+    if (l.contains('main')) return Icons.groups_rounded;
+    if (l.contains('semence')) return Icons.grass_rounded;
+    if (l.contains('engrais')) return Icons.compost_rounded;
+    if (l.contains('eau') || l.contains('irrig')) return Icons.water_drop_rounded;
+    if (l.contains('transport') || l.contains('carburant')) return Icons.local_shipping_rounded;
+    if (l.contains('trait') || l.contains('phyto')) return Icons.pest_control_rounded;
+    if (l.contains('matériel') || l.contains('outil')) return Icons.agriculture_rounded;
+    return Icons.payments_rounded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    double at(int i) => i < items.length ? _num(items[i]['value']) : 0;
+    final revenue = at(0), expenses = at(1), net = at(2);
+    final tone = net >= 0 ? c.accent : c.clay;
+    final biggest = categories.map((e) => _num(e['value'])).fold<double>(0, math.max);
+    TextStyle big(double size, Color color) => T.title(color: color).copyWith(fontSize: size, fontWeight: FontWeight.w800);
+
+    Widget amount(double value, double size, Color color) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text('${formatAmount(value)} F', maxLines: 1, style: big(size, color)),
+        );
+
+    Widget tile(String label, IconData icon, double value, Color color) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.all(Space.m),
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(Radii.l)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: color, size: 34),
+                const SizedBox(height: Space.xs),
+                Text(label, style: T.body(color: c.ink, weight: 700).copyWith(fontSize: 17)),
+                amount(value, 23, color),
+              ],
+            ),
+          ),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.s),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(Space.l),
+            decoration: BoxDecoration(color: tone, borderRadius: BorderRadius.circular(Radii.l)),
+            child: Row(
+              children: [
+                Icon(Icons.account_balance_wallet_rounded, color: c.onAccent, size: 46),
+                const SizedBox(width: Space.m),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(net >= 0 ? 'Il vous reste' : 'Il vous manque', style: T.body(color: c.onAccent, weight: 700).copyWith(fontSize: 18)),
+                      amount(net.abs(), 34, c.onAccent),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: Space.s),
+          Row(
+            children: [
+              tile('Gagné', Icons.arrow_downward_rounded, revenue, c.accent),
+              const SizedBox(width: Space.s),
+              tile('Dépensé', Icons.arrow_upward_rounded, expenses, c.clay),
+            ],
+          ),
+          if (categories.isNotEmpty) ...[
+            const SizedBox(height: Space.l),
+            Text('Vos dépenses', style: T.body(color: c.ink, weight: 800).copyWith(fontSize: 18)),
+            for (final category in categories)
+              Padding(
+                padding: const EdgeInsets.only(top: Space.m),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(color: c.surfaceAlt, shape: BoxShape.circle),
+                      child: Icon(_icon('${category['label']}'), color: c.clay, size: 28),
+                    ),
+                    const SizedBox(width: Space.m),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${category['label']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.body(color: c.ink, weight: 600).copyWith(fontSize: 16)),
+                          amount(_num(category['value']), 20, c.ink),
+                          const SizedBox(height: 4),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(5),
+                            child: LinearProgressIndicator(
+                              value: biggest == 0 ? 0 : (_num(category['value']) / biggest).clamp(0.0, 1.0),
+                              minHeight: 10,
+                              color: c.clay,
+                              backgroundColor: c.surfaceAlt,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
     );
   }
 }
