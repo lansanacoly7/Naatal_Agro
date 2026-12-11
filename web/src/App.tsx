@@ -15,6 +15,7 @@ import FinancesPage from './pages/FinancesPage';
 import ReportsPage from './pages/ReportsPage';
 import ProfilePage from './pages/ProfilePage';
 import StockPage from './pages/StockPage';
+import PlanningPage from './pages/PlanningPage';
 import AssistantPage from './pages/AssistantPage';
 import { PeriodProvider } from './core/period';
 import { ALL_ITEMS } from './routes';
@@ -30,6 +31,7 @@ const PAGES: Record<string, JSX.Element> = {
   '/rapports': <ReportsPage />,
   '/profil': <ProfilePage />,
   '/stocks': <StockPage />,
+  '/planning': <PlanningPage />,
   '/assistant': <AssistantPage />,
 };
 

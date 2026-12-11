@@ -21,10 +21,11 @@ from apps.finances.services import apply_sale
 from apps.inventory.models import StockItem
 from apps.inventory.services import change_stock, create_stock_item
 
-from ..models import Employee, Equipment, Plot, Supplier
+from ..models import Employee, Equipment, Plot, Supplier, Task
 from ..serializers import (EmployeeSerializer, EquipmentSerializer, MaintenanceRecordSerializer,
                            PayrollPaymentSerializer, PlotSerializer)
 from ..stock import PurchaseSerializer
+from ..tasks import TaskSerializer
 from . import common
 from .common import ArgError
 from .rag import plain
@@ -482,6 +483,48 @@ class AddPurchase:
     def execute(farm, params):
         purchase = _valid(PurchaseSerializer(data=params, context=_farm_context(farm))).save(farm=farm)
         return f"Achat enregistré : stock augmenté et dépense de {fcfa(purchase.amount)} ajoutée."
+
+
+@action('creer_tache', "ajoute une tâche au planning. args: titre*, date*, employe, parcelle, urgente (true|false), note")
+class AddTask:
+    @staticmethod
+    def prepare(farm, args, today):
+        due = common.date(args, 'date', None)
+        if not due:
+            raise ArgError("Il manque : la date de la tâche.")
+        employee = _employee(farm, args) if args.get('employe') else None
+        plot = _plot(farm, args.get('parcelle'))
+        data = {'title': common.text(args, 'titre', 'la tâche à faire'), 'due_date': due.isoformat(),
+                'employee': str(employee.id) if employee else None, 'plot': str(plot.id) if plot else None,
+                'priority': 'high' if args.get('urgente') in (True, 'true', 'oui') else 'normal',
+                'notes': common.text(args, 'note', max_length=500)}
+        _valid(TaskSerializer(data=data, context=_farm_context(farm)))
+        details = _rows(('Tâche', data['title']), ('Pour le', french_date(due)),
+                        ('Qui', employee.full_name if employee else None), ('Parcelle', plot.name if plot else None),
+                        ('Priorité', 'Urgente' if data['priority'] == 'high' else None))
+        return data, f"Ajouter la tâche : {data['title']}", details
+
+    @staticmethod
+    def execute(farm, params):
+        _valid(TaskSerializer(data=params, context=_farm_context(farm))).save(farm=farm)
+        return f"Tâche « {params['title']} » ajoutée au planning."
+
+
+@action('terminer_tache', "marque une tâche comme faite. args: tache*")
+class FinishTask:
+    @staticmethod
+    def prepare(farm, args, today):
+        task = common.find_one(farm.tasks.exclude(status='done'), 'title',
+                               common.text(args, 'tache', 'la tâche'), 'Tâche')
+        details = _rows(('Tâche', task.title), ('Prévue le', french_date(task.due_date)))
+        return {'id': str(task.id)}, f"Terminer la tâche : {task.title}", details
+
+    @staticmethod
+    def execute(farm, params):
+        task = _saved(Task, farm, params['id'], 'Cette tâche')
+        task.status = 'done'
+        task.save(update_fields=['status'])
+        return f"Tâche « {task.title} » terminée."
 
 
 def prepare(farm, name, args, today):

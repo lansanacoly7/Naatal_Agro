@@ -163,6 +163,7 @@ class Command(BaseCommand):
             self._general_expenses()
             self._stock()
             self._purchases()
+            self._tasks()
 
         area = sum(p.area_ha for p, _ in plots)
         self.stdout.write(self.style.SUCCESS("Exploitation de démonstration créée (valeurs FICTIVES)."))
@@ -395,6 +396,23 @@ class Command(BaseCommand):
             Purchase.objects.create(farm=farm, supplier=suppliers[n % len(suppliers)], item=item, item_name=item.name,
                                     quantity=quantity, unit=item.unit, amount=quantity * (6000 + (n % 5) * 2500),
                                     date=datetime.date.today() - datetime.timedelta(days=6 + n * 14))
+
+    def _tasks(self):
+        from ...models import Task
+
+        farm = Farm.objects.get(owner=self.user)
+        plots = list(farm.plots.all())
+        people = list(farm.employees.filter(is_active=True))
+        titles = ['Désherber', 'Irriguer', "Épandre l'engrais", 'Traiter contre les ravageurs', 'Préparer la récolte',
+                  'Réparer la clôture', 'Contrôler le goutte-à-goutte', 'Labourer', 'Semer la pépinière', 'Trier les semences']
+        for n in range(36 if plots and people else 0):
+            offset = n - 14  # des tâches passées, du jour et à venir
+            status = 'done' if offset < -3 else 'doing' if -1 <= offset <= 1 else 'todo'
+            plot = plots[(n * 7) % len(plots)]
+            Task.objects.create(farm=farm, title=f"{titles[n % len(titles)]} — {plot.name}", plot=plot,
+                                employee=people[(n * 11) % len(people)], status=status,
+                                priority='high' if n % 7 == 0 else 'normal',
+                                due_date=datetime.date.today() + datetime.timedelta(days=offset))
 
     def _stock(self):
         for name, quantity, unit, alert in STOCK:

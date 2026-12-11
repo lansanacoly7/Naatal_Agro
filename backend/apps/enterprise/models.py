@@ -394,3 +394,26 @@ class Purchase(_SyncedExpense):
     def expense_description(self):
         seller = f" chez {self.supplier.name}" if self.supplier else ''
         return f"Achat {self.item_name} ({self.quantity:g} {self.unit}){seller}"
+
+
+class Task(models.Model):
+    """Qui fait quoi, sur quelle parcelle, pour quand."""
+    STATUS_CHOICES = [('todo', 'À faire'), ('doing', 'En cours'), ('done', 'Terminée')]
+    PRIORITY_CHOICES = [('normal', 'Normale'), ('high', 'Urgente')]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='tasks')
+    title = models.CharField(max_length=200)
+    due_date = models.DateField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='todo')
+    priority = models.CharField(max_length=10, choices=PRIORITY_CHOICES, default='normal')
+    employee = models.ForeignKey(Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name='tasks')
+    plot = models.ForeignKey(Plot, null=True, blank=True, on_delete=models.SET_NULL, related_name='tasks')
+    notes = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['due_date', 'created_at']
+
+    def __str__(self):
+        return self.title

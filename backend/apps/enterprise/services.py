@@ -386,6 +386,15 @@ def build_alerts(finance, equipment, stock, harvests, workforce_data):
     return alerts
 
 
+def task_alerts(farm, today):
+    late = farm.tasks.exclude(status='done').filter(due_date__lt=today)
+    count = late.count()
+    if not count:
+        return []
+    names = ', '.join(t.title for t in late[:3])
+    return [{'level': 'warning', 'kind': 'task', 'message': f"{count} tâche(s) en retard : {names}"}]
+
+
 def scope_crop_ids(plot=None, crop=None):
     """Cultures concernées par le filtre : ``None`` sans filtre, liste (éventuellement vide) sinon."""
     if plot is None and crop is None:
@@ -444,6 +453,6 @@ def overview(farm, start, end, today=None, plot=None, crop=None):
         'equipment': equipment,
         'stock': stock,
         'upcoming_harvests': harvests,
-        'alerts': build_alerts(current, equipment, stock, harvests, workforce_data),
+        'alerts': task_alerts(farm, today) + build_alerts(current, equipment, stock, harvests, workforce_data),
         'generated_at': datetime.datetime.now().isoformat(timespec='seconds'),
     }

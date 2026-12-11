@@ -282,6 +282,21 @@ def achats(ctx, args):
     }
 
 
+def taches(ctx, args):
+    qs = ctx.farm.tasks.select_related('employee', 'plot')
+    if not args.get('terminees'):
+        qs = qs.exclude(status='done')
+    rows = [t for t in qs if not args.get('recherche') or common.matches(
+        args['recherche'], t.title, t.employee.full_name if t.employee else '', t.plot.name if t.plot else '')]
+    return {
+        'nombre': len(rows),
+        'en_retard': sum(1 for t in rows if t.due_date < ctx.today and t.status != 'done'),
+        'taches': [{'titre': t.title, 'pour_le': t.due_date.isoformat(), 'statut': t.get_status_display(),
+                    'urgente': t.priority == 'high', 'employe': t.employee.full_name if t.employee else None,
+                    'parcelle': t.plot.name if t.plot else None} for t in rows[:_limit(args, 12)]],
+    }
+
+
 def depenses_et_revenus(ctx, args):
     """Détail des écritures : « combien en gasoil ? », « les dernières dépenses d'engrais »."""
     start, end = ctx.period(args)
@@ -387,6 +402,7 @@ TOOLS = {
     'materiel': (materiel, "matériel, état, prochains entretiens. args: recherche, etat (bon|moyen|panne|hors_service), limite"),
     'stock': (stock, "stock d'intrants et de produits. args: recherche"),
     'achats': (achats, "achats et fournisseurs (noms, téléphones). args: recherche (article ou fournisseur), debut, fin"),
+    'taches': (taches, "planning : tâches à faire, qui, où, pour quand. args: recherche (titre, employé ou parcelle), terminees (true pour les inclure)"),
     'depenses_et_revenus': (depenses_et_revenus, "détail des écritures. args: type (depense|revenu), categorie (" + '|'.join(c for c, _ in CATEGORY_CHOICES) + "), recherche (mot du libellé), debut, fin"),
     'ventes': (ventes, "ventes par produit et par client. args: recherche, debut, fin"),
     'a_venir': (a_venir, "alertes, récoltes et entretiens à venir. sans args"),

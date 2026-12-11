@@ -1,5 +1,5 @@
 import {
-  Bot, FileBarChart, LayoutDashboard, LucideIcon, Map, Package, Settings, ShieldCheck, Sprout, Tractor, Users, Wallet,
+  Bot, CalendarCheck, FileBarChart, LayoutDashboard, LucideIcon, Map, Package, Settings, ShieldCheck, Sprout, Tractor, Users, Wallet,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -39,6 +39,7 @@ export const NAV_SECTIONS: NavSection[] = [
         plan: ['Avancement des cultures', 'Dates de récolte prévues', 'Rendements'] },
       { path: '/employes', label: 'Employés', icon: Users,
         plan: ['Liste, ajout et modification', 'Masse salariale', 'Salaires versés'] },
+      { path: '/planning', label: 'Planning et tâches', icon: CalendarCheck, plan: [] },
       { path: '/stocks', label: 'Stocks et achats', icon: Package, plan: [] },
       { path: '/materiel', label: 'Matériel', icon: Tractor,
         plan: ['Liste et état du matériel', 'Calendrier de maintenance', "Coûts d'entretien"] },
