@@ -25,9 +25,9 @@ export default function FinancesPage() {
   const { period, scope } = usePeriod();
   const query = useFilterQuery(['plot', 'crop']);
   const overview = useApi<Overview>('/enterprise/overview/', query);
-  const transactions = useApi<Transaction[]>('/finances/transactions/');
-  const sales = useApi<Sale[]>('/finances/sales/');
-  const crops = useApi<CropOption[]>('/agriculture/crops/');
+  const transactions = useApi<Transaction[]>('/enterprise/transactions/');
+  const sales = useApi<Sale[]>('/enterprise/sales/');
+  const crops = useApi<CropOption[]>('/enterprise/crops/');
   const [adding, setAdding] = useState<'income' | 'expense' | null>(null);
   const reloadAll = () => { overview.reload(); transactions.reload(); sales.reload(); };
 
@@ -284,7 +284,7 @@ function TransactionForm({ type, crops, onClose, onSaved }: { type: 'income' | '
     if (Object.keys(errs).length) return;
     setSaving(true);
     try {
-      await api.post('/finances/transactions/', {
+      await api.post('/enterprise/transactions/', {
         transaction_type: type, date: form.date, description: form.description.trim(), amount: amount.toFixed(2),
         crop: form.crop || null, ...(expense && form.category ? { category: form.category } : {}),
       });

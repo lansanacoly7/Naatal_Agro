@@ -1,13 +1,14 @@
 """Stocks et achats : fournisseurs, achats (entrée en stock + dépense), seuils d'alerte et sorties."""
 from django.db import transaction
 from django.shortcuts import get_object_or_404
-from rest_framework import permissions, serializers, views
+from rest_framework import serializers, views
 from rest_framework.response import Response
 
 from apps.finances.categories import CATEGORY_CHOICES, category_label
 from apps.inventory.models import StockItem
 from apps.inventory.services import change_stock, create_stock_item
 
+from .access import TeamPermission
 from .models import Purchase, StockThreshold, Supplier
 from .serializers import _FarmScopedSerializer
 from .views import _FarmScopedViewSet, filter_by_dates, get_farm
@@ -106,7 +107,7 @@ def stock_rows(owner):
 
 
 class StockListView(views.APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [TeamPermission]
 
     def get(self, request):
         return Response(stock_rows(get_farm(request.user).owner))
@@ -114,7 +115,7 @@ class StockListView(views.APIView):
 
 class StockItemView(views.APIView):
     """``min_quantity`` fixe le seuil d'alerte (vide pour le retirer) ; ``use`` sort une quantité du stock."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [TeamPermission]
 
     @transaction.atomic
     def patch(self, request, pk):

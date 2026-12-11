@@ -1,5 +1,5 @@
 import {
-  Bot, CalendarCheck, FileBarChart, LayoutDashboard, LucideIcon, Map, Package, Settings, ShieldCheck, Sprout, Tractor, Users, Wallet,
+  Bot, CalendarCheck, FileBarChart, LayoutDashboard, LucideIcon, Map, Package, Settings, ShieldCheck, Sprout, Tractor, UserPlus, Users, Wallet,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -48,6 +48,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     title: 'Mon compte',
     items: [
+      { path: '/equipe', label: 'Mon équipe', icon: UserPlus, plan: [] },
       { path: '/profil', label: 'Profil et paramètres', icon: Settings, plan: [] },
     ],
   },

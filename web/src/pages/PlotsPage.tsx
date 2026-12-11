@@ -18,7 +18,7 @@ export default function PlotsPage() {
   const { theme } = useTheme();
   const plots = useApi<Plot[]>('/enterprise/plots/');
   const overview = useApi<Overview>('/enterprise/overview/', query);
-  const crops = useApi<CropOption[]>('/agriculture/crops/');
+  const crops = useApi<CropOption[]>('/enterprise/crops/');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Plot | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Plot | null>(null);

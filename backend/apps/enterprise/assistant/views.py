@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError as InvalidValue
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import permissions, status, views
+from rest_framework import status, views
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
@@ -14,6 +14,7 @@ from rest_framework.throttling import ScopedRateThrottle
 
 from apps.agriculture.models import AgronomicGuide
 
+from ..access import TeamPermission
 from ..models import AssistantAction, ChatMessage, Conversation, FarmDocument
 from ..views import get_farm, parse_period
 from . import actions, agent, documents, provider
@@ -46,7 +47,7 @@ def document_data(d):
 
 
 class _AssistantView(views.APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [TeamPermission]
 
     def conversations(self, farm):
         return Conversation.objects.filter(farm=farm, user=self.request.user)

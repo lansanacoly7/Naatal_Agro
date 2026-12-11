@@ -4,13 +4,14 @@ import uuid
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.http import HttpResponse
-from rest_framework import permissions, status, views, viewsets
+from rest_framework import status, views, viewsets
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
 from apps.agriculture.models import Crop
 
 from . import services
+from .access import TeamPermission
 from .models import Employee, Equipment, Farm, MaintenanceRecord, PayrollPayment, Plot, UserPreference
 from .serializers import (EmployeeSerializer, EquipmentSerializer, FarmSerializer, MaintenanceRecordSerializer,
                           PayrollPaymentSerializer, PlotSerializer, UserPreferenceSerializer)
@@ -21,6 +22,8 @@ NO_FARM = "Aucune exploitation n'est encore créée pour ce compte."
 
 def get_farm(user):
     farm = Farm.objects.filter(owner=user).select_related('owner').first()
+    if farm is None:
+        farm = Farm.objects.filter(members__user=user).select_related('owner').first()
     if farm is None:
         raise NotFound({'detail': NO_FARM, 'code': 'no_farm'})
     return farm
@@ -67,7 +70,7 @@ def parse_scope(farm, params):
 
 class FarmView(views.APIView):
     """L'exploitation du compte connecté : lecture, création (première visite) et modification."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [TeamPermission]
 
     def get(self, request):
         return Response(FarmSerializer(get_farm(request.user)).data)
@@ -89,7 +92,7 @@ class FarmView(views.APIView):
 
 class PreferenceView(views.APIView):
     """Réglages personnels (photo, thème, période par défaut…). Disponibles même sans exploitation."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [TeamPermission]
 
     def get(self, request):
         preference, _ = UserPreference.objects.get_or_create(user=request.user)
@@ -105,7 +108,7 @@ class PreferenceView(views.APIView):
 
 class _FarmScopedViewSet(viewsets.ModelViewSet):
     """Chaque requête est limitée à l'exploitation du compte connecté : un id d'une autre exploitation donne 404."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [TeamPermission]
     model = None
 
     def get_farm(self):
@@ -178,7 +181,7 @@ class MaintenanceRecordViewSet(_FarmScopedViewSet):
 
 
 class OverviewView(views.APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [TeamPermission]
 
     def get(self, request):
         farm = get_farm(request.user)
@@ -266,7 +269,7 @@ def report_csv(data, sections, farm):
 
 class ReportView(views.APIView):
     """Rapport sur une période : JSON (aperçu, page imprimable) ou CSV (``?export=csv``)."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [TeamPermission]
 
     def get(self, request):
         farm = get_farm(request.user)

@@ -417,3 +417,18 @@ class Task(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class FarmMember(models.Model):
+    """Un compte invité par le propriétaire : il travaille sur la même exploitation, avec les droits de son rôle."""
+    ROLE_CHOICES = [('gestionnaire', 'Gestionnaire'), ('comptable', 'Comptable'), ('chef_culture', 'Chef de culture')]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='members')
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='farm_membership')
+    full_name = models.CharField(max_length=160)
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['full_name']
