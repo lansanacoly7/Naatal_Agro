@@ -339,3 +339,58 @@ class FarmDocument(models.Model):
 
     def __str__(self):
         return self.title
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Stocks et achats
+# ----------------------------------------------------------------------------------------------------------------
+class Supplier(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='suppliers')
+    name = models.CharField(max_length=160)
+    phone = models.CharField(max_length=30, blank=True, default='')
+    products = models.CharField(max_length=255, blank=True, default='', help_text="Ce qu'il vend")
+    notes = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class StockThreshold(models.Model):
+    """Quantité en dessous de laquelle un article du stock est signalé « à racheter »."""
+    item = models.OneToOneField('inventory.StockItem', on_delete=models.CASCADE, related_name='threshold')
+    min_quantity = models.FloatField()
+
+
+class Purchase(_SyncedExpense):
+    """Un achat payé : il entre dans le stock et devient une dépense."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='purchases')
+    supplier = models.ForeignKey(Supplier, null=True, blank=True, on_delete=models.SET_NULL, related_name='purchases')
+    item = models.ForeignKey('inventory.StockItem', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    item_name = models.CharField(max_length=255)
+    quantity = models.FloatField()
+    unit = models.CharField(max_length=50)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    category = models.CharField(max_length=30, blank=True, default='')
+    date = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-date', '-created_at']
+
+    @property
+    def expense_category(self):
+        from apps.finances.categories import infer_expense_category
+        return self.category or infer_expense_category(self.item_name)
+
+    def amount_for_expense(self):
+        return self.amount
+
+    def expense_description(self):
+        seller = f" chez {self.supplier.name}" if self.supplier else ''
+        return f"Achat {self.item_name} ({self.quantity:g} {self.unit}){seller}"

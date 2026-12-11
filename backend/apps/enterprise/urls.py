@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import views
+from . import stock, views
 from .assistant import views as assistant
 
 router = DefaultRouter()
@@ -9,9 +9,13 @@ router.register(r'plots', views.PlotViewSet, basename='enterprise-plots')
 router.register(r'employees', views.EmployeeViewSet, basename='enterprise-employees')
 router.register(r'payroll', views.PayrollPaymentViewSet, basename='enterprise-payroll')
 router.register(r'equipment', views.EquipmentViewSet, basename='enterprise-equipment')
+router.register(r'suppliers', stock.SupplierViewSet, basename='enterprise-suppliers')
+router.register(r'purchases', stock.PurchaseViewSet, basename='enterprise-purchases')
 router.register(r'maintenance', views.MaintenanceRecordViewSet, basename='enterprise-maintenance')
 
 urlpatterns = [
+    path('stock/', stock.StockListView.as_view(), name='enterprise-stock'),
+    path('stock/<uuid:pk>/', stock.StockItemView.as_view(), name='enterprise-stock-item'),
     path('farm/', views.FarmView.as_view(), name='enterprise-farm'),
     path('preferences/', views.PreferenceView.as_view(), name='enterprise-preferences'),
     path('overview/', views.OverviewView.as_view(), name='enterprise-overview'),

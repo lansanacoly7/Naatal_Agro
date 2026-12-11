@@ -34,6 +34,7 @@ PAGES = {
     'cultures': ('/cultures', 'Cultures et récoltes'),
     'employes': ('/employes', 'Employés'),
     'materiel': ('/materiel', 'Matériel'),
+    'stocks': ('/stocks', 'Stocks et achats'),
     'profil': ('/profil', 'Profil et paramètres'),
 }
 

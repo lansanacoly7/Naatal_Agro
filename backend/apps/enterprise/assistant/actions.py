@@ -21,9 +21,10 @@ from apps.finances.services import apply_sale
 from apps.inventory.models import StockItem
 from apps.inventory.services import change_stock, create_stock_item
 
-from ..models import Employee, Equipment, Plot
+from ..models import Employee, Equipment, Plot, Supplier
 from ..serializers import (EmployeeSerializer, EquipmentSerializer, MaintenanceRecordSerializer,
                            PayrollPaymentSerializer, PlotSerializer)
+from ..stock import PurchaseSerializer
 from . import common
 from .common import ArgError
 from .rag import plain
@@ -456,6 +457,31 @@ class MoveStock:
             raise ArgError(f"Il ne reste que {item.quantity:g} {item.unit}.")
         change_stock(item, item.quantity + params['delta'], reason='manual', note=note)
         return f"Stock de {item.name} : {item.quantity:g} {item.unit}."
+
+
+@action('enregistrer_achat', "achat d'intrant ou de fourniture : entre en stock ET crée la dépense (ne pas ajouter enregistrer_depense). args: article*, quantite*, montant*, unite (si nouvel article), fournisseur, date")
+class AddPurchase:
+    @staticmethod
+    def prepare(farm, args, today):
+        supplier = common.find_one(Supplier.objects.filter(farm=farm), 'name', args['fournisseur'], 'Fournisseur') \
+            if args.get('fournisseur') else None
+        data = {'item_name': common.text(args, 'article', "l'article acheté", 255),
+                'quantity': float(common.number(args, 'quantite', 'La quantité')),
+                'amount': str(common.number(args, 'montant', 'Le montant')),
+                'unit': common.text(args, 'unite', max_length=50),
+                'supplier': str(supplier.id) if supplier else None,
+                'date': common.date(args, 'date', today).isoformat()}
+        valid = _valid(PurchaseSerializer(data=data, context=_farm_context(farm))).validated_data
+        data.update(item_name=valid['item_name'], unit=valid['unit'])
+        details = _rows(('Article', data['item_name']), ('Quantité', f"{data['quantity']:g} {data['unit']}"),
+                        ('Montant', fcfa(data['amount'])), ('Fournisseur', supplier.name if supplier else None),
+                        ('Date', french_date(data['date'])))
+        return data, f"Enregistrer un achat : {data['item_name']}", details
+
+    @staticmethod
+    def execute(farm, params):
+        purchase = _valid(PurchaseSerializer(data=params, context=_farm_context(farm))).save(farm=farm)
+        return f"Achat enregistré : stock augmenté et dépense de {fcfa(purchase.amount)} ajoutée."
 
 
 def prepare(farm, name, args, today):

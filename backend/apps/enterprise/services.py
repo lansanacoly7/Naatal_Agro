@@ -19,7 +19,6 @@ from django.db.models import Count, ExpressionWrapper, F, FloatField, Q, Sum
 from apps.agriculture.models import Crop, Harvest
 from apps.finances.categories import CATEGORY_LABELS
 from apps.finances.models import Sale, Transaction
-from apps.inventory.models import StockItem
 
 from .models import Employee, Equipment, MaintenanceRecord, PayrollPayment
 
@@ -337,13 +336,13 @@ def equipment_overview(farm, start, end, today):
 
 
 def stock_overview(user):
-    items = list(StockItem.objects.filter(user=user).order_by('name'))
+    from .stock import stock_rows  # import tardif : ``stock`` dépend des vues, qui dépendent de ce module
+
+    items = stock_rows(user)
     return {
         'items_count': len(items),
-        'items': [{'id': str(i.id), 'name': i.name, 'quantity': i.quantity, 'unit': i.unit,
-                   'alert': i.alert_status} for i in items],
-        'alerts': [{'id': str(i.id), 'name': i.name, 'quantity': i.quantity, 'unit': i.unit}
-                   for i in items if i.alert_status],
+        'items': items,
+        'alerts': [{k: i[k] for k in ('id', 'name', 'quantity', 'unit')} for i in items if i['alert']],
     }
 
 

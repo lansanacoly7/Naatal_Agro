@@ -162,6 +162,7 @@ class Command(BaseCommand):
             equipment = self._equipment()
             self._general_expenses()
             self._stock()
+            self._purchases()
 
         area = sum(p.area_ha for p, _ in plots)
         self.stdout.write(self.style.SUCCESS("Exploitation de démonstration créée (valeurs FICTIVES)."))
@@ -370,6 +371,30 @@ class Command(BaseCommand):
                                        amount=self._round(self._around(amount, 0.25), 1000), date=day,
                                        description=label, category=category))
         Transaction.objects.bulk_create(txs, batch_size=500)
+
+    def _purchases(self):
+        """Fournisseurs, seuils d'alerte et achats de démonstration (dépenses liées comprises)."""
+        from ...models import Purchase, StockThreshold, Supplier
+
+        farm = Farm.objects.get(owner=self.user)
+        suppliers = [Supplier.objects.create(farm=farm, name=n, phone=p, products=v) for n, p, v in (
+            ('SENCHIM', '33 839 90 00', 'Engrais et produits phytosanitaires'),
+            ('Tropicasem', '33 859 11 22', 'Semences maraîchères'),
+            ('SEDAB Agro', '33 827 44 10', 'Semences de riz et de maïs'),
+            ('Total Énergies Diamniadio', '33 871 20 05', 'Gasoil et huiles'),
+            ('Quincaillerie Ndiaye', '77 512 08 34', 'Outils, tuyaux, pièces'),
+            ('Sacherie de Thiès', '77 640 19 75', 'Sacs et emballages'),
+        )]
+        items = list(StockItem.objects.filter(user=self.user, name__in=[s[0] for s in STOCK]).order_by('name'))
+        for index, item in enumerate(items):
+            # un article sur cinq est sous son seuil
+            StockThreshold.objects.create(item=item, min_quantity=round(item.quantity * (1.3 if index % 5 == 0 else 0.4)))
+        for n in range(24 if items else 0):
+            item = items[n % len(items)]
+            quantity = 5 + (n * 7) % 40
+            Purchase.objects.create(farm=farm, supplier=suppliers[n % len(suppliers)], item=item, item_name=item.name,
+                                    quantity=quantity, unit=item.unit, amount=quantity * (6000 + (n % 5) * 2500),
+                                    date=datetime.date.today() - datetime.timedelta(days=6 + n * 14))
 
     def _stock(self):
         for name, quantity, unit, alert in STOCK:

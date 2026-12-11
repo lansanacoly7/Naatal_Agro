@@ -255,8 +255,31 @@ def stock(ctx, args):
         items = [i for i in items if common.matches(args['recherche'], i['name'])]
     items.sort(key=lambda i: not i['alert'])
     return {'nombre_articles': len(items), 'en_alerte': sum(1 for i in items if i['alert']),
-            'articles': [{'nom': i['name'], 'quantite': i['quantity'], 'unite': i['unit'], 'alerte': i['alert']}
+            'articles': [{'nom': i['name'], 'quantite': i['quantity'], 'unite': i['unit'], 'alerte': i['alert'], 'seuil': i['min_quantity']}
                          for i in items[:25]]}
+
+
+def achats(ctx, args):
+    start, end = ctx.period(args)
+    qs = ctx.farm.purchases.filter(date__gte=start, date__lte=end).select_related('supplier')
+    rows = [p for p in qs if not args.get('recherche')
+            or common.matches(args['recherche'], p.item_name, p.supplier.name if p.supplier else '')]
+    by_supplier = defaultdict(float)
+    for p in rows:
+        by_supplier[p.supplier.name if p.supplier else 'Non précisé'] += float(p.amount)
+    ordered = sorted(by_supplier.items(), key=lambda kv: -kv[1])
+    chart = ctx.bars('Achats par fournisseur', ordered)
+    return {
+        'periode': _span(start, end),
+        'total': round(sum(by_supplier.values())),
+        'nombre': len(rows),
+        'par_fournisseur': {k: round(v) for k, v in ordered[:8]},
+        'derniers': [{'date': p.date.isoformat(), 'article': p.item_name, 'quantite': p.quantity, 'unite': p.unit,
+                      'montant': _round(p.amount), 'fournisseur': p.supplier.name if p.supplier else None}
+                     for p in rows[:_limit(args, 6)]],
+        'fournisseurs': [{'nom': s.name, 'telephone': s.phone, 'vend': s.products} for s in ctx.farm.suppliers.all()[:12]],
+        'graphiques': {chart: 'achats par fournisseur'} if chart else {},
+    }
 
 
 def depenses_et_revenus(ctx, args):
@@ -363,6 +386,7 @@ TOOLS = {
     'paie': (paie, "salaires versés. args: employe, debut, fin"),
     'materiel': (materiel, "matériel, état, prochains entretiens. args: recherche, etat (bon|moyen|panne|hors_service), limite"),
     'stock': (stock, "stock d'intrants et de produits. args: recherche"),
+    'achats': (achats, "achats et fournisseurs (noms, téléphones). args: recherche (article ou fournisseur), debut, fin"),
     'depenses_et_revenus': (depenses_et_revenus, "détail des écritures. args: type (depense|revenu), categorie (" + '|'.join(c for c, _ in CATEGORY_CHOICES) + "), recherche (mot du libellé), debut, fin"),
     'ventes': (ventes, "ventes par produit et par client. args: recherche, debut, fin"),
     'a_venir': (a_venir, "alertes, récoltes et entretiens à venir. sans args"),
