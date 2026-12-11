@@ -36,6 +36,10 @@ PAGES = {
     'materiel': ('/materiel', 'Matériel'),
     'stocks': ('/stocks', 'Stocks et achats'),
     'planning': ('/planning', 'Planning'),
+    'factures': ('/factures', 'Factures clients'),
+    'presences': ('/presences', 'Présences et paie'),
+    'budget': ('/budget', 'Budget'),
+    'meteo': ('/meteo', 'Météo'),
     'profil': ('/profil', 'Profil et paramètres'),
 }
 

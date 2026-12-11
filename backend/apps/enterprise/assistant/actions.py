@@ -24,6 +24,7 @@ from apps.inventory.services import change_stock, create_stock_item
 from ..models import Employee, Equipment, Plot, Supplier, Task
 from ..serializers import (EmployeeSerializer, EquipmentSerializer, MaintenanceRecordSerializer,
                            PayrollPaymentSerializer, PlotSerializer)
+from ..extras import InvoiceSerializer
 from ..stock import PurchaseSerializer
 from ..tasks import TaskSerializer
 from . import common
@@ -525,6 +526,28 @@ class FinishTask:
         task.status = 'done'
         task.save(update_fields=['status'])
         return f"Tâche « {task.title} » terminée."
+
+
+@action('creer_facture', "facture à un client (pas encore payée). args: client*, designation*, quantite*, prix_unitaire*, date, telephone")
+class AddInvoice:
+    @staticmethod
+    def prepare(farm, args, today):
+        data = {'client_name': common.text(args, 'client', 'le nom du client', 160),
+                'label': common.text(args, 'designation', 'ce qui est facturé', 255),
+                'quantity': str(common.number(args, 'quantite', 'La quantité')),
+                'unit_price': str(common.number(args, 'prix_unitaire', 'Le prix unitaire')),
+                'date': common.date(args, 'date', today).isoformat(),
+                'client_phone': common.text(args, 'telephone', max_length=30)}
+        _valid(InvoiceSerializer(data=data, context=_farm_context(farm)))
+        total = float(data['quantity']) * float(data['unit_price'])
+        details = _rows(('Client', data['client_name']), ('Désignation', data['label']), ('Total', fcfa(total)),
+                        ('Date', french_date(data['date'])))
+        return data, f"Créer une facture de {fcfa(total)} pour {data['client_name']}", details
+
+    @staticmethod
+    def execute(farm, params):
+        invoice = _valid(InvoiceSerializer(data=params, context=_farm_context(farm))).save(farm=farm)
+        return f"Facture {invoice.number} créée."
 
 
 def prepare(farm, name, args, today):

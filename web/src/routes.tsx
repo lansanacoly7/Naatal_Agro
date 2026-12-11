@@ -1,5 +1,5 @@
 import {
-  Bot, CalendarCheck, FileBarChart, LayoutDashboard, LucideIcon, Map, Package, Settings, ShieldCheck, Sprout, Tractor, UserPlus, Users, Wallet,
+  Bot, CalendarCheck, ClipboardCheck, CloudSun, PiggyBank, Receipt, FileBarChart, LayoutDashboard, LucideIcon, Map, Package, Settings, ShieldCheck, Sprout, Tractor, UserPlus, Users, Wallet,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -24,6 +24,8 @@ export const NAV_SECTIONS: NavSection[] = [
         plan: ['Bénéfice, revenus, dépenses, surface et effectif', 'Courbes mensuelles', 'Alertes à traiter'] },
       { path: '/finances', label: 'Finances', icon: Wallet,
         plan: ['Bénéfices détaillés et marge', 'Dépenses par catégorie', 'Comparaison de périodes'] },
+      { path: '/factures', label: 'Factures clients', icon: Receipt, plan: [] },
+      { path: '/budget', label: 'Budget', icon: PiggyBank, plan: [] },
       { path: '/rapports', label: 'Rapports', icon: FileBarChart,
         plan: ['Choix de la période et des sections', 'Aperçu imprimable (PDF)', 'Export CSV'] },
       { path: '/assistant', label: 'Assistant IA', icon: Bot,
@@ -40,6 +42,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { path: '/employes', label: 'Employés', icon: Users,
         plan: ['Liste, ajout et modification', 'Masse salariale', 'Salaires versés'] },
       { path: '/planning', label: 'Planning et tâches', icon: CalendarCheck, plan: [] },
+      { path: '/presences', label: 'Présences et paie', icon: ClipboardCheck, plan: [] },
+      { path: '/meteo', label: 'Météo', icon: CloudSun, plan: [] },
       { path: '/stocks', label: 'Stocks et achats', icon: Package, plan: [] },
       { path: '/materiel', label: 'Matériel', icon: Tractor,
         plan: ['Liste et état du matériel', 'Calendrier de maintenance', "Coûts d'entretien"] },

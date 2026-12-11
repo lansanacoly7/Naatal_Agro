@@ -16,6 +16,7 @@ from apps.finances.categories import CATEGORY_CHOICES, CATEGORY_LABELS
 from apps.finances.models import Sale, Transaction
 
 from .. import services
+from ..extras import budget_rows, farm_weather
 from ..models import Employee, Equipment, PayrollPayment, Plot
 from . import common, rag
 
@@ -297,6 +298,39 @@ def taches(ctx, args):
     }
 
 
+def factures(ctx, args):
+    rows = list(ctx.farm.invoices.all())
+    unpaid = [i for i in rows if not i.paid_date]
+    return {
+        'nombre': len(rows),
+        'impayees': len(unpaid),
+        'montant_impaye': _round(sum((i.total for i in unpaid), 0)),
+        'en_retard': sum(1 for i in unpaid if i.due_date < ctx.today),
+        'liste_impayees': [{'numero': i.number, 'client': i.client_name, 'telephone': i.client_phone,
+                            'montant': _round(i.total), 'echeance': i.due_date.isoformat()} for i in unpaid[:10]],
+    }
+
+
+def budget(ctx, args):
+    try:
+        year = int(args.get('annee') or ctx.today.year)
+    except (TypeError, ValueError):
+        year = ctx.today.year
+    rows = budget_rows(ctx.farm, year)
+    return {'annee': year, 'lignes': [{'categorie': r['label'], 'prevu': r['planned'], 'depense': _round(r['spent']),
+                                       'consomme_pct': r['used_pct']} for r in rows]}
+
+
+def meteo(ctx, args):
+    zones = farm_weather(ctx.farm)[:3]
+    return {'zones': [{'parcelles': z['plots'][:5], 'disponible': z['available'],
+                       'maintenant': z.get('current', {}).get('description'),
+                       'temperature': z.get('current', {}).get('temperature'),
+                       'jours': [[d['date'], d['description'], d['temperature_max'], d['rainfall']]
+                                 for d in z.get('forecast', [])],
+                       'conseils': z.get('advice', [])} for z in zones]}
+
+
 def depenses_et_revenus(ctx, args):
     """Détail des écritures : « combien en gasoil ? », « les dernières dépenses d'engrais »."""
     start, end = ctx.period(args)
@@ -403,6 +437,9 @@ TOOLS = {
     'stock': (stock, "stock d'intrants et de produits. args: recherche"),
     'achats': (achats, "achats et fournisseurs (noms, téléphones). args: recherche (article ou fournisseur), debut, fin"),
     'taches': (taches, "planning : tâches à faire, qui, où, pour quand. args: recherche (titre, employé ou parcelle), terminees (true pour les inclure)"),
+    'factures': (factures, "factures clients, impayés et retards. sans args"),
+    'budget': (budget, "budget prévu et dépensé par catégorie. args: annee"),
+    'meteo': (meteo, "météo réelle et prévisions sur les parcelles. sans args"),
     'depenses_et_revenus': (depenses_et_revenus, "détail des écritures. args: type (depense|revenu), categorie (" + '|'.join(c for c, _ in CATEGORY_CHOICES) + "), recherche (mot du libellé), debut, fin"),
     'ventes': (ventes, "ventes par produit et par client. args: recherche, debut, fin"),
     'a_venir': (a_venir, "alertes, récoltes et entretiens à venir. sans args"),

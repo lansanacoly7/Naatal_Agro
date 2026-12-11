@@ -10,9 +10,9 @@ EVERYONE = {'preferences'}
 # rôle -> (zones interdites même en lecture, zones modifiables ; None = toutes sauf celles du propriétaire)
 RULES = {
     'gestionnaire': (set(), None),
-    'comptable': ({'assistant'}, {'transactions', 'sales', 'purchases', 'suppliers', 'payroll'}),
-    'chef_culture': ({'assistant', 'payroll', 'transactions', 'sales', 'reports'},
-                     {'plots', 'tasks', 'stock', 'equipment', 'maintenance', 'crops'}),
+    'comptable': ({'assistant'}, {'transactions', 'sales', 'purchases', 'suppliers', 'payroll', 'invoices', 'budget', 'attendance'}),
+    'chef_culture': ({'assistant', 'payroll', 'transactions', 'sales', 'reports', 'invoices', 'budget'},
+                     {'plots', 'tasks', 'stock', 'equipment', 'maintenance', 'crops', 'attendance'}),
 }
 OWNER_ONLY = {'team', 'farm'}  # écriture réservée au propriétaire ('team' : lecture aussi)
 

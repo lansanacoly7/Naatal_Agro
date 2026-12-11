@@ -164,6 +164,7 @@ class Command(BaseCommand):
             self._stock()
             self._purchases()
             self._tasks()
+            self._office()
 
         area = sum(p.area_ha for p, _ in plots)
         self.stdout.write(self.style.SUCCESS("Exploitation de démonstration créée (valeurs FICTIVES)."))
@@ -413,6 +414,42 @@ class Command(BaseCommand):
                                 employee=people[(n * 11) % len(people)], status=status,
                                 priority='high' if n % 7 == 0 else 'normal',
                                 due_date=datetime.date.today() + datetime.timedelta(days=offset))
+
+    def _office(self):
+        """Factures clients, budget de l'année et présences du mois (démonstration)."""
+        from apps.finances.categories import CATEGORY_CHOICES
+
+        from ...extras import budget_rows
+        from ...models import Attendance, BudgetLine, Invoice
+
+        farm = Farm.objects.get(owner=self.user)
+        today = datetime.date.today()
+        clients = [('Auchan Sénégal', '33 869 70 00', 'Oignons violet de Galmi (kg)', 380),
+                   ('SOCAS', '33 961 11 51', 'Tomate industrielle (kg)', 95),
+                   ('Marché de Thiaroye — Mme Diop', '77 455 21 09', 'Riz paddy (kg)', 240),
+                   ('Hôtel Terrou-Bi', '33 839 90 39', 'Légumes frais (cageots)', 9000),
+                   ('Coopérative de Rufisque', '76 330 44 18', 'Maïs grain (kg)', 210)]
+        for n in range(18):
+            name, phone, label, price = clients[n % len(clients)]
+            day = today - datetime.timedelta(days=4 + n * 11)
+            Invoice.objects.create(farm=farm, number=f"F{day.year}-{900 - n:04d}", client_name=name, client_phone=phone,
+                                   label=label, quantity=D(40 + (n * 37) % 900) if price > 1000 else D(800 + n * 150),
+                                   unit_price=D(price), date=day, due_date=day + datetime.timedelta(days=30),
+                                   paid_date=None if n % 3 == 0 else day + datetime.timedelta(days=12))
+        spent = {r['category']: r['spent'] for r in budget_rows(farm, today.year)}
+        for i, (code, _) in enumerate(CATEGORY_CHOICES):
+            if spent.get(code):
+                # Quelques catégories dépassées, pour montrer l'alerte
+                BudgetLine.objects.create(farm=farm, year=today.year, category=code,
+                                          amount=self._round(spent[code] * (0.92 if i % 3 == 0 else 1.15), 100000))
+        workers = list(farm.employees.filter(is_active=True))
+        marks = []
+        for offset in range(today.day):
+            day = today - datetime.timedelta(days=offset)
+            if day.weekday() == 6:
+                continue
+            marks += [Attendance(farm=farm, employee=e, date=day) for k, e in enumerate(workers) if (k + offset) % 9]
+        Attendance.objects.bulk_create(marks, batch_size=500)
 
     def _stock(self):
         for name, quantity, unit, alert in STOCK:

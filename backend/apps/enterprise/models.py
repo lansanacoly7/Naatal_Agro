@@ -432,3 +432,50 @@ class FarmMember(models.Model):
 
     class Meta:
         ordering = ['full_name']
+
+
+class Invoice(models.Model):
+    """Facture à un client. Elle ne devient un revenu que lorsqu'elle est payée."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='invoices')
+    number = models.CharField(max_length=30)
+    client_name = models.CharField(max_length=160)
+    client_phone = models.CharField(max_length=30, blank=True, default='')
+    label = models.CharField(max_length=255)
+    quantity = models.DecimalField(max_digits=12, decimal_places=2)
+    unit_price = models.DecimalField(max_digits=12, decimal_places=2)
+    date = models.DateField()
+    due_date = models.DateField()
+    paid_date = models.DateField(null=True, blank=True)
+    transaction = models.OneToOneField('finances.Transaction', null=True, blank=True, on_delete=models.SET_NULL,
+                                       related_name='+', editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-date', '-created_at']
+        constraints = [models.UniqueConstraint(fields=['farm', 'number'], name='enterprise_invoice_unique_number')]
+
+    @property
+    def total(self):
+        return (self.quantity * self.unit_price).quantize(self.unit_price)
+
+
+class Attendance(models.Model):
+    """Un jour travaillé par un employé."""
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='attendances')
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='attendances')
+    date = models.DateField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['employee', 'date'], name='enterprise_attendance_once')]
+
+
+class BudgetLine(models.Model):
+    """Dépense prévue pour une catégorie sur une année."""
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name='budget_lines')
+    year = models.PositiveSmallIntegerField()
+    category = models.CharField(max_length=30)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['farm', 'year', 'category'], name='enterprise_budget_once')]

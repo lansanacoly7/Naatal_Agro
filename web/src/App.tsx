@@ -17,6 +17,10 @@ import ProfilePage from './pages/ProfilePage';
 import StockPage from './pages/StockPage';
 import PlanningPage from './pages/PlanningPage';
 import TeamPage from './pages/TeamPage';
+import InvoicesPage from './pages/InvoicesPage';
+import AttendancePage from './pages/AttendancePage';
+import BudgetPage from './pages/BudgetPage';
+import WeatherPage from './pages/WeatherPage';
 import AssistantPage from './pages/AssistantPage';
 import { PeriodProvider } from './core/period';
 import { ALL_ITEMS } from './routes';
@@ -34,6 +38,10 @@ const PAGES: Record<string, JSX.Element> = {
   '/stocks': <StockPage />,
   '/planning': <PlanningPage />,
   '/equipe': <TeamPage />,
+  '/factures': <InvoicesPage />,
+  '/presences': <AttendancePage />,
+  '/budget': <BudgetPage />,
+  '/meteo': <WeatherPage />,
   '/assistant': <AssistantPage />,
 };
 

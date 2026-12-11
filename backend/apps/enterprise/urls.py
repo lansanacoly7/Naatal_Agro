@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import stock, tasks, team, views
+from . import extras, stock, tasks, team, views
 from .assistant import views as assistant
 
 router = DefaultRouter()
@@ -16,11 +16,15 @@ router.register(r'team', team.MemberViewSet, basename='enterprise-team')
 router.register(r'transactions', team.FarmTransactionViewSet, basename='enterprise-transactions')
 router.register(r'sales', team.FarmSaleViewSet, basename='enterprise-sales')
 router.register(r'crops', team.FarmCropViewSet, basename='enterprise-crops')
+router.register(r'invoices', extras.InvoiceViewSet, basename='enterprise-invoices')
 router.register(r'maintenance', views.MaintenanceRecordViewSet, basename='enterprise-maintenance')
 
 urlpatterns = [
     path('stock/', stock.StockListView.as_view(), name='enterprise-stock'),
     path('stock/<uuid:pk>/', stock.StockItemView.as_view(), name='enterprise-stock-item'),
+    path('attendance/', extras.AttendanceView.as_view(), name='enterprise-attendance'),
+    path('budget/', extras.BudgetView.as_view(), name='enterprise-budget'),
+    path('weather/', extras.WeatherView.as_view(), name='enterprise-weather'),
     path('farm/', views.FarmView.as_view(), name='enterprise-farm'),
     path('preferences/', views.PreferenceView.as_view(), name='enterprise-preferences'),
     path('overview/', views.OverviewView.as_view(), name='enterprise-overview'),
